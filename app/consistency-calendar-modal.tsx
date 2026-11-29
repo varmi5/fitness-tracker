@@ -2,10 +2,14 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, Dumbbell, Footprints, X } from "lucide-react";
-import { isCalorieGoalMet } from "../lib/nutrition-model";
+import { CALORIE_TOLERANCE_KCAL, calorieCalendarStatus, isRunningWorkout, proteinCalendarStatus, type CalendarStatus } from "../lib/consistency-calendar";
 import type { DailyStrainView, HistoryDay, NutritionHistory, NutritionSettings } from "./types";
 
-type AdherenceFilter = "all" | "protein" | "calories" | "gym" | "running";
+type AdherenceFilter = "all" | "protein" | "calories" | "steps" | "gym" | "running";
+const FILTERS: [AdherenceFilter, string][] = [
+  ["all", "All"], ["calories", "Calorie Target"], ["protein", "Protein Goal"],
+  ["steps", "Steps"], ["gym", "Gym"], ["running", "Running"],
+];
 
 interface ConsistencyCalendarModalProps {
   open: boolean;
@@ -53,6 +57,7 @@ export function ConsistencyCalendarModal({
   const [nutritionByDay, setNutritionByDay] = useState<Record<string, HistoryDay>>({});
   const [strainByDay, setStrainByDay] = useState<Record<string, DailyStrainView>>({});
   const [loading, setLoading] = useState(false);
+  const [incomplete, setIncomplete] = useState(false);
 
   const bounds = useMemo(() => monthBounds(month), [month]);
 
@@ -76,8 +81,14 @@ export function ConsistencyCalendarModal({
         for (const d of str?.days ?? []) sMap[d.day] = d;
         setNutritionByDay(nMap);
         setStrainByDay(sMap);
+        setIncomplete(!nut || !str);
       })
-      .catch(() => undefined)
+      .catch(() => {
+        if (!active) return;
+        setNutritionByDay({});
+        setStrainByDay({});
+        setIncomplete(true);
+      })
       .finally(() => {
         if (active) setLoading(false);
       });
@@ -89,43 +100,59 @@ export function ConsistencyCalendarModal({
   if (!open) return null;
 
   const isBulkMode = Boolean(settings.bulkMode);
-  const proteinTarget = settings.macroTargets?.proteinG ?? 120;
+
 
   const cells: (string | null)[] = [
     ...Array.from({ length: bounds.startDow }, () => null),
     ...Array.from({ length: bounds.daysInMonth }, (_, i) => `${month}-${String(i + 1).padStart(2, "0")}`),
   ];
 
+  const legend: Record<AdherenceFilter, Partial<Record<CalendarStatus, string>>> = {
+    all: {},
+    calories: {
+      good: isBulkMode ? "At or above target" : "At or below target",
+      near: `Within ${CALORIE_TOLERANCE_KCAL} kcal`,
+      bad: isBulkMode ? "Below target" : "Over target",
+      none: "No calories logged",
+    },
+    protein: { good: "Goal met", near: "Within 10% of goal", bad: "Below goal", none: "No protein data" },
+    steps: { good: `≥ ${stepsThreshold.toLocaleString("en-GB")} steps`, bad: `< ${stepsThreshold.toLocaleString("en-GB")} steps`, none: "No step data" },
+    gym: { good: "Gym workout logged", none: "No gym workout logged" },
+    running: { good: "Run logged", none: "No run logged" },
+  };
+
   const dayFlags = (day: string) => {
     const n = nutritionByDay[day];
     const s = strainByDay[day];
-    const hasGym = Boolean(s?.activities.some((a) => a.kind === "strength"));
-    const hasRunning = Boolean(
-      s?.activities.some((a) => a.kind === "cardio" && /run|jog|sprint|treadmill|walk/i.test(a.title)),
-    );
+    const hasGym = Boolean(s?.activities.some((a) => a.kind === "strength") ||
+      n?.workouts?.some((a) => /strength|resistance|weightlifting|weight training/i.test(`${a.exerciseType} ${a.title}`)));
+    const hasRunning = Boolean(s?.activities.some((a) => a.kind === "cardio" && isRunningWorkout(a.title)) ||
+      n?.workouts?.some((a) => isRunningWorkout(`${a.exerciseType} ${a.title}`)));
     const hasCardio = hasRunning || Boolean(s?.activities.some((a) => a.kind === "cardio"));
-    const hasCalories = Boolean(n && n.mealCount > 0 && n.totals.calories != null);
-    const calMet = hasCalories && n ? isCalorieGoalMet(n.totals.calories, n.target, isBulkMode) === true : false;
-    const calState: "good" | "bad" | "none" = !hasCalories ? "none" : calMet ? "good" : "bad";
+    const logged = Boolean(n?.mealCount);
     const steps = n?.energy?.steps ?? s?.totalSteps ?? null;
-    const stepsState: "good" | "bad" | "none" =
-      steps == null ? "none" : steps >= stepsThreshold ? "good" : "bad";
-    const protMet = n?.totals.proteinG != null && n.totals.proteinG >= proteinTarget * 0.9;
-    const anyLogged = Boolean((n && n.mealCount > 0) || hasGym || hasCardio);
-    return {
-      hasGym,
-      hasRunning: hasRunning || hasCardio,
-      calMet,
-      calState,
-      stepsState,
-      protMet,
-      anyLogged,
+    const states: Record<Exclude<AdherenceFilter, "all">, CalendarStatus> = {
+      calories: calorieCalendarStatus(logged ? n?.totals.calories : null, n?.target, isBulkMode),
+      protein: proteinCalendarStatus(logged ? n?.totals.proteinG : null, n?.macroTargets?.proteinG),
+      steps: steps == null ? "none" : steps >= stepsThreshold ? "good" : "bad",
+      gym: hasGym ? "good" : "none",
+      running: hasRunning ? "good" : "none",
     };
+    return { states, hasGym, hasCardio };
   };
 
   const selectedNut = nutritionByDay[selectedDay];
   const selectedStrain = strainByDay[selectedDay];
   const selectedSteps = selectedNut?.energy?.steps ?? selectedStrain?.totalSteps ?? null;
+  const selectedActivities = selectedStrain?.activities.filter((activity) => filter === "all"
+    || (filter === "gym" && activity.kind === "strength")
+    || (filter === "running" && activity.kind === "cardio" && isRunningWorkout(activity.title))) ?? [];
+
+  function changeMonth(delta: number) {
+    const next = shiftMonth(month, delta);
+    setMonth(next);
+    setSelectedDay(next === today.slice(0, 7) ? today : `${next}-01`);
+  }
   const selectedCalDelta =
     selectedNut && selectedNut.mealCount > 0 && selectedNut.totals.calories != null
       ? Math.round(selectedNut.totals.calories - selectedNut.target)
@@ -144,7 +171,7 @@ export function ConsistencyCalendarModal({
           </div>
 
           <div className="split-row">
-            <button type="button" className="secondary compact home-step-btn" aria-label="Previous month" onClick={() => setMonth((m) => shiftMonth(m, -1))}>
+            <button type="button" className="secondary compact home-step-btn" aria-label="Previous month" onClick={() => changeMonth(-1)}>
               <ChevronLeft size={16} />
             </button>
             <strong style={{ fontSize: ".95rem" }}>{bounds.label}</strong>
@@ -153,22 +180,14 @@ export function ConsistencyCalendarModal({
               className="secondary compact home-step-btn"
               aria-label="Next month"
               disabled={month >= today.slice(0, 7)}
-              onClick={() => setMonth((m) => shiftMonth(m, 1))}
+              onClick={() => changeMonth(1)}
             >
               <ChevronRight size={16} />
             </button>
           </div>
 
           <div className="cal-filter-row" role="group" aria-label="Adherence filter">
-            {(
-              [
-                ["all", "All"],
-                ["protein", "Protein Goal"],
-                ["calories", "Calorie Target"],
-                ["gym", "Gym"],
-                ["running", "Running"],
-              ] as [AdherenceFilter, string][]
-            ).map(([key, label]) => (
+            {FILTERS.map(([key, label]) => (
               <button
                 key={key}
                 type="button"
@@ -197,71 +216,55 @@ export function ConsistencyCalendarModal({
                 {cells.map((day, idx) => {
                   if (!day) return <div key={`empty-${idx}`} />;
                   const f = dayFlags(day);
-                  const filterMatch =
-                    filter !== "all" &&
-                    (filter === "protein"
-                      ? f.protMet
-                      : filter === "calories"
-                        ? f.calMet
-                        : filter === "gym"
-                          ? f.hasGym
-                          : f.hasRunning);
-                  const filterDim = filter !== "all" && !filterMatch;
+                  const state = f.states[filter === "all" ? "steps" : filter];
+                  const available = day <= today;
+                  const description = !available ? "Future date"
+                    : filter === "all" ? "" : legend[filter][state] ?? "";
                   const isSelected = day === selectedDay;
                   const dayNum = Number(day.slice(8, 10));
                   return (
                     <button
                       key={day}
                       type="button"
-                      className={`cal-cell ${filterMatch ? "is-filter-match" : ""} ${filterDim ? "is-filter-dim" : ""} ${isSelected ? "is-selected" : ""}`}
+                      className={`cal-cell ${isSelected ? "is-selected" : ""}`}
+                      aria-pressed={isSelected}
+                      aria-current={day === today ? "date" : undefined}
+                      aria-label={description ? `${day}, ${description}` : day}
+                      disabled={!available}
                       onClick={() => setSelectedDay(day)}
                     >
-                      <span
-                        className={`cal-ring num ${
-                          f.stepsState === "good" ? "is-steps-good" : f.stepsState === "bad" ? "is-steps-bad" : ""
-                        }`}
-                      >
-                        {dayNum}
-                      </span>
-                      <span
-                        className={`cal-cal-bar ${
-                          f.calState === "good" ? "is-cal-good" : f.calState === "bad" ? "is-cal-bad" : ""
-                        }`}
-                        aria-hidden="true"
-                      />
-                      <span className="cal-icons">
-                        {f.hasGym && <Dumbbell size={9} aria-label="Gym" />}
-                        {f.hasRunning && <Footprints size={9} aria-label="Cardio" />}
-                      </span>
+                      <span className={`cal-ring num status-${state}`}>{dayNum}</span>
+                      {filter === "all" && <>
+                        <span className={`cal-cal-bar status-${f.states.calories}`} aria-hidden="true" />
+                        <span className="cal-icons">
+                          {f.hasGym && <Dumbbell size={9} aria-label="Gym" />}
+                          {f.hasCardio && <Footprints size={9} aria-label="Cardio" />}
+                        </span>
+                      </>}
                     </button>
                   );
                 })}
               </div>
             )}
+            {!loading && incomplete && <p className="metric-provenance" role="status">Some calendar data couldn’t load. Open the month again to retry.</p>}
             <div className="cal-legend" aria-label="Calendar key">
-              <span className="cal-legend-item">
-                <span className="cal-legend-dot is-good" aria-hidden="true" />
-                ≥ {stepsThreshold.toLocaleString("en-GB")} steps
-              </span>
-              <span className="cal-legend-item">
-                <span className="cal-legend-dot is-bad" aria-hidden="true" />
-                &lt; {stepsThreshold.toLocaleString("en-GB")} steps
-              </span>
-              <span className="cal-legend-item">
-                <span className="cal-legend-bar is-good" aria-hidden="true" />
-                Calorie target
-              </span>
-              <span className="cal-legend-item">
-                <span className="cal-legend-bar is-bad" aria-hidden="true" />
-                {isBulkMode ? "Under target" : "Over calories"}
-              </span>
-              <span className="cal-legend-item">
-                <span className="cal-legend-tile" aria-hidden="true" />
-                Filter match
-              </span>
-              <span className="cal-legend-item">
-                <Dumbbell size={11} aria-hidden="true" /> Gym · <Footprints size={11} aria-hidden="true" /> Cardio
-              </span>
+              {filter === "all" ? <>
+                {(["good", "bad"] as const).map((status) => (
+                  <span className="cal-legend-item" key={status}>
+                    <span className={`cal-legend-dot status-${status}`} aria-hidden="true" />{legend.steps[status]}
+                  </span>
+                ))}
+                {(["good", "near", "bad"] as const).map((status) => (
+                  <span className="cal-legend-item" key={status}>
+                    <span className={`cal-legend-bar status-${status}`} aria-hidden="true" />{legend.calories[status]}
+                  </span>
+                ))}
+                <span className="cal-legend-item"><Dumbbell size={11} aria-hidden="true" /> Gym · <Footprints size={11} aria-hidden="true" /> Cardio</span>
+              </> : Object.entries(legend[filter]).map(([status, label]) => (
+                <span className="cal-legend-item" key={status}>
+                  <span className={`cal-legend-dot status-${status}`} aria-hidden="true" />{label}
+                </span>
+              ))}
             </div>
           </section>
 
@@ -280,44 +283,58 @@ export function ConsistencyCalendarModal({
                 Open in Today <ChevronRight size={14} />
               </button>
             </div>
-            <div className="energy-strip cal-detail-strip" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))", marginTop: 0 }}>
-              <div className="energy-cell">
-                <span>Calories</span>
-                <strong className="num">
-                  {selectedNut?.totals.calories != null
-                    ? `${Math.round(selectedNut.totals.calories)} / ${selectedNut.target}${
-                        selectedCalDelta != null ? ` (${selectedCalDelta > 0 ? "+" : ""}${selectedCalDelta})` : ""
-                      }`
-                    : "—"}
-                </strong>
+            {(filter === "all" || filter === "calories" || filter === "protein" || filter === "steps") && (
+              <div className="energy-strip cal-detail-strip" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))", marginTop: 0 }}>
+                {(filter === "all" || filter === "calories") && (
+                  <div className="energy-cell">
+                    <span>Calories</span>
+                    <strong className="num">
+                      {selectedNut?.totals.calories != null
+                        ? `${Math.round(selectedNut.totals.calories)} / ${selectedNut.target}${
+                            selectedCalDelta != null ? ` (${selectedCalDelta > 0 ? "+" : ""}${selectedCalDelta})` : ""
+                          }`
+                        : "—"}
+                    </strong>
+                  </div>
+                )}
+                {filter === "calories" && selectedNut?.deficit != null && (
+                  <div className="energy-cell">
+                    <span>{selectedNut.provisional ? "Estimated balance so far" : "Estimated energy balance"}</span>
+                    <strong className="num">{Math.abs(Math.round(selectedNut.deficit))} kcal {selectedNut.deficit >= 0 ? "deficit" : "surplus"}</strong>
+                  </div>
+                )}
+                {(filter === "all" || filter === "protein") && (
+                  <div className="energy-cell">
+                    <span>Protein</span>
+                    <strong className="num">
+                      {selectedNut?.totals.proteinG != null ? `${Math.round(selectedNut.totals.proteinG)}g` : "—"}
+                      {filter === "protein" && selectedNut?.macroTargets?.proteinG != null ? ` / ${selectedNut.macroTargets.proteinG}g` : ""}
+                    </strong>
+                  </div>
+                )}
+                {(filter === "all" || filter === "steps") && (
+                  <div className="energy-cell">
+                    <span>Steps</span>
+                    <strong className="num">{selectedSteps != null ? selectedSteps.toLocaleString("en-GB") : "—"}</strong>
+                  </div>
+                )}
+                {filter === "all" && (
+                  <div className="energy-cell">
+                    <span>Strain</span>
+                    <strong className="num">{selectedStrain?.overallStrain != null ? Math.round(selectedStrain.overallStrain) : "—"}</strong>
+                  </div>
+                )}
               </div>
-              <div className="energy-cell">
-                <span>Protein</span>
-                <strong className="num">
-                  {selectedNut?.totals.proteinG != null ? `${Math.round(selectedNut.totals.proteinG)}g` : "—"}
-                </strong>
-              </div>
-              <div className="energy-cell">
-                <span>Steps</span>
-                <strong className="num">
-                  {selectedSteps != null ? selectedSteps.toLocaleString("en-GB") : "—"}
-                </strong>
-              </div>
-              <div className="energy-cell">
-                <span>Strain</span>
-                <strong className="num">
-                  {selectedStrain?.overallStrain != null ? Math.round(selectedStrain.overallStrain) : "—"}
-                </strong>
-              </div>
-            </div>
-            {selectedStrain && selectedStrain.activities.length > 0 && (
+            )}
+            {selectedActivities.length > 0 && (
               <div style={{ display: "flex", flexWrap: "wrap", gap: ".35rem" }}>
-                {selectedStrain.activities.map((a) => (
-                  <span key={a.id} className="pill accent-soft" style={{ fontSize: ".72rem" }}>
-                    {a.title}
-                  </span>
+                {selectedActivities.map((a) => (
+                  <span key={a.id} className="pill accent-soft" style={{ fontSize: ".72rem" }}>{a.title}</span>
                 ))}
               </div>
+            )}
+            {(filter === "gym" || filter === "running") && !selectedActivities.length && (
+              <p className="metric-provenance">{legend[filter][dayFlags(selectedDay).states[filter]]}</p>
             )}
           </section>
         </div>

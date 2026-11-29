@@ -2153,36 +2153,20 @@ details.settings-accordion[open] > summary.settings-accordion-summary .settings-
   place-items: center;
   font-weight: 600;
 }
-.cal-ring.is-steps-good {
-  color: var(--accent-ink);
-  background: var(--recovery-color);
-  font-weight: 700;
-}
-.cal-ring.is-steps-bad {
-  color: var(--accent-ink);
-  background: var(--status-bad);
-  font-weight: 700;
-}
+.cal-ring.status-good { background: #087853; color: #fff; }
+.cal-ring.status-near { background: #f7c86b; color: #503000; }
+.cal-ring.status-bad { background: #b92e3c; color: #fff; }
+.cal-ring.status-none { color: var(--muted); }
+.cal-cell:disabled { opacity: .48; cursor: default; }
 .cal-cal-bar {
   width: 22px;
   height: 3.5px;
   border-radius: 999px;
-  background: transparent;
 }
-.cal-cal-bar.is-cal-good {
-  background: var(--status-good);
-}
-.cal-cal-bar.is-cal-bad {
-  background: var(--status-bad);
-}
-.cal-cell.is-filter-match {
-  background: rgba(139, 92, 246, 0.22);
-  border-color: var(--purple);
-  box-shadow: none;
-}
-.cal-cell.is-filter-dim {
-  opacity: .42;
-}
+.cal-cal-bar.status-good, .cal-legend .status-good { background: #087853; }
+.cal-cal-bar.status-near, .cal-legend .status-near { background: #f7c86b; }
+.cal-cal-bar.status-bad, .cal-legend .status-bad { background: #b92e3c; }
+.cal-legend .status-none { background: var(--track); }
 .cal-cell.is-selected {
   box-shadow: var(--silk-inset);
   outline: 2px solid var(--accent);
@@ -2213,22 +2197,10 @@ details.settings-accordion[open] > summary.settings-accordion-summary .settings-
   border-radius: 999px;
   display: inline-block;
 }
-.cal-legend-dot.is-good { background: var(--recovery-color); }
-.cal-legend-dot.is-bad { background: var(--status-bad); }
 .cal-legend-bar {
   width: 14px;
   height: 4px;
   border-radius: 999px;
-  display: inline-block;
-}
-.cal-legend-bar.is-good { background: var(--status-good); }
-.cal-legend-bar.is-bad { background: var(--status-bad); }
-.cal-legend-tile {
-  width: 12px;
-  height: 12px;
-  border-radius: 4px;
-  background: rgba(139, 92, 246, 0.22);
-  border: 1.5px solid var(--purple);
   display: inline-block;
 }
 
