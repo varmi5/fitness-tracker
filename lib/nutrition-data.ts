@@ -45,6 +45,7 @@ import {
   type MealQualityScore,
 } from "./nutrition-score";
 import {
+  alcoholCheckin,
   calorieTarget,
   dailyEnergy,
   dailyRecovery,
@@ -1400,9 +1401,11 @@ export function nutritionData(db: AuthDatabase, userId: string) {
       db.select().from(sleepSession).where(eq(sleepSession.userId, userId)),
       db.select().from(sleepGoal).where(eq(sleepGoal.userId, userId)).orderBy(asc(sleepGoal.effectiveFrom)),
     ]);
-    const [recoveryRows, workoutRows] = await Promise.all([
+    const [recoveryRows, workoutRows, alcoholCheckins] = await Promise.all([
       db.select().from(dailyRecovery).where(eq(dailyRecovery.userId, userId)).orderBy(desc(dailyRecovery.day)),
       db.select().from(dailyWorkout).where(eq(dailyWorkout.userId, userId)).orderBy(desc(dailyWorkout.day), asc(dailyWorkout.startTime)),
+      db.select({ day: alcoholCheckin.day, drank: alcoholCheckin.drank }).from(alcoholCheckin)
+        .where(eq(alcoholCheckin.userId, userId)).orderBy(desc(alcoholCheckin.day)),
     ]);
     const rawPref = prefs[0];
     const resolvedTracking = rawPref
@@ -1438,6 +1441,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
       sleepGoals: sleepGoals.map(({ userId: _owner, ...g }) => g),
       dailyRecovery: recoveryRows.map(mapRecoveryRow),
       dailyWorkout: workoutRows.map(mapWorkoutRow),
+      alcoholCheckins,
     };
   }
 

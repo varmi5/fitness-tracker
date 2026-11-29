@@ -282,7 +282,7 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
   const [trendsMetric, setTrendsMetric] = useState<TrendMetricKind | null>(null);
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [dataSourcesOpen, setDataSourcesOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState<false | "profile" | "notifications">(false);
   const [onboardingOpen, setOnboardingOpen] = useState(Boolean(initial.settings.needsOnboarding));
   const [onboardingInitialStep, setOnboardingInitialStep] = useState(1);
   const [bodySubPage, setBodySubPage] = useState<"physique" | null>(null);
@@ -557,7 +557,7 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
 
     const reqTab = params.get("tab");
     if (reqTab === "Settings") {
-      setSettingsOpen(true);
+      setSettingsOpen("profile");
     } else if (reqTab === "Measurements" || reqTab === "Body") {
       setTab("Body");
     } else if (reqTab === "Home" || reqTab === "Today") {
@@ -1483,7 +1483,7 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
             type="button"
             className="icon-btn"
             aria-label="Open settings"
-            onClick={() => setSettingsOpen(true)}
+            onClick={() => setSettingsOpen("profile")}
           >
             <User size={18} />
           </button>
@@ -1545,7 +1545,7 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
             onRecomputeDay={(d) => void recomputeStrainDay(d)}
             onImportHevy={importHevy}
             onSyncHevy={syncHevy}
-            onOpenSettings={() => setSettingsOpen(true)}
+            onOpenSettings={() => setSettingsOpen("profile")}
           />
         )}
 
@@ -1560,6 +1560,10 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
             busy={busy}
             loading={selectedDaily.day !== selectedDay}
             onSelectDay={(d) => void selectDay(d)}
+            onStreakNotifications={() => {
+              setDataSourcesOpen(false);
+              setSettingsOpen("notifications");
+            }}
             onLogMeal={() => openNewMeal(selectedDay)}
             onEditMeal={openEditMeal}
             onDuplicateMeal={(id, targetDay) =>
@@ -1586,7 +1590,7 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
             initialSubPage={bodySubPage}
             onClearInitialSubPage={() => setBodySubPage(null)}
             onOpenTrends={(m) => setTrendsMetric(m)}
-            onOpenSettings={() => setSettingsOpen(true)}
+            onOpenSettings={() => setSettingsOpen("profile")}
             onSaveTracker={async (action, msg) => { await saveTracker(action, msg); }}
             onMessage={(msg) => showToast(msg)}
           />
@@ -1609,6 +1613,7 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
               <div style={{ minWidth: "64px" }} />
             </div>
             <SettingsView
+              openNotifications={settingsOpen === "notifications"}
               today={today}
               day={homeDaily}
               pulse={pulseInsights}
@@ -1702,7 +1707,7 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
             setBodySubPage("physique");
             navigate("Body");
           }}
-          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenSettings={() => setSettingsOpen("profile")}
         />
       )}
 

@@ -1,7 +1,7 @@
 import type { PhysiqueProtection, PhysiqueShareProtection, PhysiqueVault } from "./physique-protection";
 import type { SourceSettings } from "./data-source-settings";
 import { sql } from "drizzle-orm";
-import { boolean, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 export const user = pgTable("user", {
   id: text().primaryKey(),
@@ -438,8 +438,15 @@ export const googleMealSync = pgTable("google_meal_sync", {
   verifiedAt: timestamp("verified_at", { withTimezone: true }),
   pendingPayloads: jsonb("pending_payloads").notNull().default({}),
 }, (t) => [primaryKey({ columns: [t.userId, t.mealId] })]);
+export const alcoholCheckin = pgTable("alcohol_checkin", {
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  day: date().notNull(),
+  drank: boolean().notNull(),
+}, (table) => [primaryKey({ columns: [table.userId, table.day] })]);
+
 export const reminderPreference = pgTable("reminder_preference", {
  userId: text("user_id").primaryKey().references(() => user.id, { onDelete: "cascade" }), enabled: boolean().notNull().default(false),
+ streakEnabled: boolean("streak_enabled").notNull().default(false), streakTime: text("streak_time").notNull().default("18:30"),
  times: jsonb().notNull().default(["18:30"]), updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 export const pushSubscription = pgTable("push_subscription", {
@@ -449,9 +456,12 @@ export const pushSubscription = pgTable("push_subscription", {
 export const reminderDelivery = pgTable("reminder_delivery", {
  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }), day: date().notNull(), time: text().notNull(),
  subscriptionId: text("subscription_id").notNull().references(() => pushSubscription.id, { onDelete: "cascade" }),
- state: text().notNull().default("pending"), attempts: integer().notNull().default(0), nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),
+ kind: text().notNull().default("meal"), state: text().notNull().default("pending"), attempts: integer().notNull().default(0), nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),
  leasedUntil: timestamp("leased_until", { withTimezone: true }),
-}, (t) => [primaryKey({ columns: [t.userId, t.day, t.time, t.subscriptionId] })]);
+}, (t) => [
+  primaryKey({ columns: [t.userId, t.day, t.time, t.subscriptionId, t.kind] }),
+  uniqueIndex("reminder_delivery_streak_once_idx").on(t.userId, t.day, t.subscriptionId).where(sql`${t.kind} = 'streak'`),
+]);
 
 export const physiqueVault = pgTable("physique_vault", {
   userId: text("user_id").primaryKey().references(() => user.id, { onDelete: "cascade" }),
