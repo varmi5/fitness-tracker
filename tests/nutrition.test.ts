@@ -136,6 +136,16 @@ test("Europe/London handles spring forward and autumn back DST transitions accur
   assert.equal(autumnEvening.toISOString(), "2026-10-25T20:15:00.000Z");
 });
 
+test("localDay reuses a formatter for repeated records in each timezone", (t) => {
+  const format = t.mock.method(Intl, "DateTimeFormat");
+  const sample = new Date("2026-01-02T11:30:00.000Z");
+  for (let i = 0; i < 500; i++) {
+    assert.equal(localDay(sample, "Pacific/Kiritimati"), "2026-01-03");
+    assert.equal(localDay(sample.toISOString(), "America/Adak"), "2026-01-02");
+  }
+  assert.equal(format.mock.callCount(), 2);
+});
+
 test("historical calorie targets, appendItems, duplicate, move date, and provisional day accounting", async () => {
   const u1 = nutritionData(db, "U1");
 

@@ -51,3 +51,16 @@ needed, the owner can change **Servers → localhost → Docker Cleanup** to an 
 schedule (`0 * * * *`), keeping volume/network deletion off and retained-image
 protection on. Do not disable rollback protection or prune volumes to solve image
 growth. Monitor actual disk usage after deployments.
+
+## Runtime memory during health sync
+
+Google Health and Hevy sync in the same Node process that handles web requests.
+Dense heart-rate streams can contain tens of thousands of samples. Reuse timezone
+formatters when processing these streams. The shared `localDay` helper bounds its
+formatter cache and has a regression test for reuse across timezones.
+
+After a change to sync code, check the FitnessTrackr container's memory and swap
+under representative sync load. Compare the baseline before and after several
+cycles. Use the running container's limit when interpreting those readings.
+If a code-only release regresses, revert its commit and let the main-branch
+workflow build and deploy the revert.
