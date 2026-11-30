@@ -106,10 +106,7 @@ test("live-style branded hits fetch product nutrition by barcode and retain meta
     const url = new URL(String(input));
     requests.push(url.pathname);
     if (url.hostname === "search.openfoodfacts.org") return Response.json({ hits: [...metadata, metadata[0]] });
-    if (url.pathname === "/api/v2/search") {
-      assert.equal(url.searchParams.get("code"), `${uk},${missing}`);
-      return Response.json({ products: [detail, { ...detail, code: "1234567890123" }] });
-    }
+    if (url.pathname === `/api/v2/product/${missing}.json`) return new Response(null, { status: 503 });
     assert.equal(url.pathname, `/api/v2/product/${uk}.json`);
     return Response.json({ product: detail });
   }) as typeof fetch;
@@ -123,7 +120,8 @@ test("live-style branded hits fetch product nutrition by barcode and retain meta
     assert.equal(results[1].calories, null);
     assert.equal((await barcodeFood(db, "FOOD-A", uk))?.proteinG, 25);
     await searchBrandedFoods(db, "FOOD-B", "babybel light");
-    assert.deepEqual(requests, ["/search", "/api/v2/search", `/api/v2/product/${uk}.json`]);
+    assert.equal(requests[0], "/search");
+    assert.deepEqual(requests.slice(1).sort(), [`/api/v2/product/${uk}.json`, `/api/v2/product/${missing}.json`].sort());
   } finally {
     globalThis.fetch = original;
   }

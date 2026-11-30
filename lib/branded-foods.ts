@@ -120,37 +120,28 @@ function hasNutrition(food: FoodDefinition) {
   return [food.calories, food.proteinG, food.carbsG, food.fatG].some((value) => value != null);
 }
 
-async function enrichSearchHits(db: AuthDatabase, products: FoodDefinition[]) {
-  // Search-a-licious returns product identifiers, while Product Opener supplies the nutrient table.
-  const missing = products.filter((product) => !hasNutrition(product)).map((product) => product.barcode!);
-  if (!missing.length) return products;
-  try {
-    if (!await quota(db, "detail-batch-global", 8)) return products;
-    const url = new URL("https://world.openfoodfacts.org/api/v2/search");
-    url.search = new URLSearchParams({ code: missing.join(","), page_size: String(missing.length), fields }).toString();
-    const response = await fetch(url, { headers: { "User-Agent": agent }, signal: AbortSignal.timeout(3500), cache: "no-store" });
-    if (!response.ok) return products;
-    const body = z.object({ products: z.array(z.unknown()).max(100) }).parse(await response.json());
-    const details = new Map(body.products.flatMap((row) => {
-      const product = parseProduct(row);
-      return product ? [[product.id, product] as const] : [];
-    }));
-    return products.map((product) => {
-      const detailed = details.get(product.id);
-      return detailed ? { ...detailed, details: { ...product.details, ...detailed.details,
-        ukMarket: product.details?.ukMarket || detailed.details?.ukMarket,
-        retailers: [...new Set([...(product.details?.retailers ?? []), ...(detailed.details?.retailers ?? [])])].slice(0, 12),
-      } } : product;
-    });
-  } catch {
-    return products;
-  }
+async function enrichSearchHits(db: AuthDatabase, userId: string, products: FoodDefinition[]) {
+  // The search index can omit nutrients. Fetch only the leading market matches.
+  const candidates = products.filter((product) => !hasNutrition(product))
+    .sort((a, b) => Number(b.details?.ukMarket ?? false) - Number(a.details?.ukMarket ?? false)).slice(0, 2);
+  const results = await Promise.all(candidates.map(async (product) => {
+    const detailed = await barcodeFood(db, userId, product.barcode!).catch(() => null);
+    return [product.id, detailed] as const;
+  }));
+  const details = new Map(results);
+  return products.map((product) => {
+    const detailed = details.get(product.id);
+    return detailed && hasNutrition(detailed) ? { ...detailed, details: { ...product.details, ...detailed.details,
+      ukMarket: product.details?.ukMarket || detailed.details?.ukMarket,
+      retailers: [...new Set([...(product.details?.retailers ?? []), ...(detailed.details?.retailers ?? [])])].slice(0, 12),
+    } } : product;
+  });
 }
 
 export async function searchBrandedFoods(db: AuthDatabase, userId: string, raw: string) {
   const query = raw.replace(/\bdip\s+(?:(?:and|n)\s+|&\s*)crunch\b/i, "Dip Crunch").replace(/\blidl (?=peanut butter)/i, "Maribel ").replace(/^on (?=hot |protein |whey )/i, "Optimum Nutrition ").replace(/\bhot choc\b/i, "hot chocolate").normalize("NFKC").replace(/[^\p{L}\p{N} .'-]/gu, " ").trim().replace(/\s+/g, " ").slice(0, 100);
   if (query.length < 3) return [];
-  const key = "off:v2:search:" + createHash("sha256").update(query.toLowerCase()).digest("hex");
+  const key = "off:v3:search:" + createHash("sha256").update(query.toLowerCase()).digest("hex");
   const existing = await cached(db, key);
   if (existing) return existing;
   if (!await quota(db, `search-user:${userId}`, 8)) throw new FoodProviderError("Product search is paused briefly. Your foods and UK catalogue still work.", 429);
@@ -169,23 +160,38 @@ export async function searchBrandedFoods(db: AuthDatabase, userId: string, raw: 
       if (food && !unique.has(food.id)) unique.set(food.id, food);
       if (unique.size >= 20) break;
     }
-    const foods = await enrichSearchHits(db, [...unique.values()]);
+    const foods = await enrichSearchHits(db, userId, [...unique.values()]);
     await store(db, key, foods);
     return foods;
   })();
   inflight.set(key, request);
   try { return await request; } finally { inflight.delete(key); }
 }
+const barcodeInflight = new Map<string, Promise<FoodDefinition | null>>();
+
 export async function barcodeFood(db: AuthDatabase, userId: string, code: string) {
   const key = `off:v2:barcode:${code}`;
   const existing = await cached(db, key);
   if (existing) return existing[0] ?? null;
-  if (!await quota(db, `barcode-user:${userId}`, 12) || !await quota(db, "barcode-global", 12)) throw new FoodProviderError("Barcode lookup limit reached. Try again in a minute.", 429);
-  const response = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=${fields}`, { headers: { "User-Agent": agent }, signal: AbortSignal.timeout(7000), cache: "no-store" });
-  if (response.status === 404) return null;
-  if (!response.ok) throw new FoodProviderError("Barcode lookup is unavailable.");
-  const result = await response.json();
-  const food = parseProduct({ ...result.product, code }, true);
-  await store(db, key, food ? [food] : []);
-  return food;
+  const running = barcodeInflight.get(code);
+  if (running) return running;
+  const request = (async () => {
+    if (!await quota(db, `barcode-user:${userId}`, 12) || !await quota(db, "barcode-global", 12)) {
+      throw new FoodProviderError("Barcode lookup limit reached. Try again in a minute.", 429);
+    }
+    const url = `https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=${fields}`;
+    const response = await fetch(url, { headers: { "User-Agent": agent }, signal: AbortSignal.timeout(5000), cache: "no-store" });
+    if (response.status === 404) return null;
+    if (!response.ok) throw new FoodProviderError("Barcode lookup is unavailable.");
+    const result = await response.json();
+    const food = parseProduct({ ...result.product, code }, true);
+    await store(db, key, food ? [food] : []);
+    return food;
+  })();
+  barcodeInflight.set(code, request);
+  try {
+    return await request;
+  } finally {
+    barcodeInflight.delete(code);
+  }
 }

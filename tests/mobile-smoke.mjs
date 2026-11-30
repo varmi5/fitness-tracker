@@ -268,6 +268,31 @@ try {
     assert.equal(await modal.getByLabel("Food name", { exact: true }).count(), 2);
     await modal.getByRole("button", { name: "Close composer" }).click();
 
+    const fixtureCode = "3073780828642";
+    const fixtureProduct = {
+      id: `off:${fixtureCode}`, barcode: fixtureCode, name: "Fixture Cheese", brand: "Example",
+      foodType: "food", source: "Open Food Facts", basisAmount: 100, basisUnit: "g",
+      details: { provenance: "community" }, defaultPortionId: "label-serving",
+      portions: [{ id: "label-serving", label: "Serving (20 g)", unit: "serving", baseAmount: 20, defaultAmount: 1, estimated: false }],
+    };
+    await page.route(/\/api\/foods\?q=fixture\+cheese&view=all&products=1$/, (route) => route.fulfill({ json: {
+      results: [{ id: fixtureProduct.id, name: fixtureProduct.name, kind: "food", food: fixtureProduct, savedFoodId: null, isFavourite: false, history: null }],
+      saved: [], frequent: [], products: [fixtureProduct], ukStaples: [], catalogue: [], catalogueCount: 2887, providerMessage: null, nextCursor: null,
+    } }));
+    await page.route(`**/api/foods?barcode=${fixtureCode}`, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      await route.fulfill({ json: { food: { ...fixtureProduct, calories: 210, proteinG: 25 } } });
+    });
+    await fab.click();
+    await page.getByRole("button", { name: "Search food", exact: true }).click();
+    await search.fill("fixture cheese");
+    await modal.locator(".food-suggestion").filter({ hasText: "Fixture Cheese" }).click();
+    await modal.getByText("Checking product nutrition…", { exact: true }).waitFor();
+    await modal.getByText(/^42 kcal · 5 g protein/).waitFor();
+    await modal.getByRole("button", { name: "Add to meal", exact: true }).click();
+    await modal.getByRole("button", { name: "Review meal (1)", exact: true }).waitFor();
+    await modal.getByRole("button", { name: "Close composer" }).click();
+
     if (process.env.UI_FOCUS === "food") {
       console.log(`${name}: food search, stale response cancellation, provider failure, favourites, portions and multiple foods passed.`);
       await browser.close();
