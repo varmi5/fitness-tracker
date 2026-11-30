@@ -11,7 +11,7 @@ const BarcodeScanner = dynamic(() => import("./barcode-scanner").then((m) => m.B
   loading: () => <p className="empty">Loading camera scanner…</p>,
 });
 import { portionBasis, scalePortion, type PortionBasis } from "../lib/food-portion";
-import { localTime } from "../lib/nutrition-model";
+import { foodSnapshotInput, localTime } from "../lib/nutrition-model";
 import { CustomFoodForm } from "./custom-food-form";
 import { calculateFoodPortion, UNIT_LABELS, type FoodDefinition } from "../lib/food-catalogue-model";
 import { useFoodSuggestions, definitionChoice, type FoodChoice } from "./food-suggestions";
@@ -141,7 +141,9 @@ export function MealComposer({
   const searchEnabled = !creatingFood && (sourceTab !== "manual" || activeFoodKey !== null);
   const { suggestions, library, searching, productSearching, providerMessage, failed, refresh,
     loadMore, loadingMore, nextCursor, pageError } = useFoodSuggestions(query, view, searchEnabled);
-  const [picking, setPicking] = useState<{ choice: FoodChoice; portionId: string; amount: string } | null>(null);
+  const [picking, setPicking] = useState<{ choice: FoodChoice; portionId: string; amount: string; lookup: "pending" | "done" } | null>(null);
+  const pickingFood = picking?.choice.food;
+  const pickingLookup = picking?.lookup;
   const picker = useRef<HTMLElement>(null);
   const selectedPortion = picking && Number(picking.amount) > 0 && Number(picking.amount) <= 20000 && picking.choice.food ?
     calculateFoodPortion(picking.choice.food, picking.portionId, Number(picking.amount)) : null;
@@ -237,6 +239,35 @@ export function MealComposer({
     };
   }, []);
 
+  useEffect(() => {
+    if (pickingLookup !== "pending" || !pickingFood?.barcode) return;
+    const controller = new AbortController();
+    const code = pickingFood.barcode;
+    async function loadProduct() {
+      let food: FoodDefinition | null = null;
+      try {
+        const response = await fetch(`/api/foods?barcode=${encodeURIComponent(code)}`, { signal: controller.signal, cache: "no-store" });
+        if (response.ok) {
+          const result = foodSnapshotInput.safeParse((await response.json()).food);
+          if (result.success && [result.data.calories, result.data.proteinG, result.data.carbsG, result.data.fatG].some((value) => value != null)) food = result.data;
+        }
+      } catch {
+        // Keep the search result usable if its provider is unavailable.
+      }
+      if (controller.signal.aborted) return;
+      setPicking((old) => {
+        if (old?.choice.food !== pickingFood || old.lookup !== "pending") return old;
+        if (!food) return { ...old, lookup: "done" };
+        const choice = definitionChoice(food, old.choice.savedFoodId, old.choice.isFavourite);
+        const item = choice.items[0];
+        return { choice: { ...old.choice, ...choice, key: old.choice.key }, portionId: item.portionId ?? food.defaultPortionId,
+          amount: String(item.amount ?? 1), lookup: "done" };
+      });
+    }
+    void loadProduct();
+    return () => controller.abort();
+  }, [pickingFood, pickingLookup]);
+
   function keepFieldVisible(event: FocusEvent<HTMLDivElement>) {
     syncViewportRef.current();
     const target = event.target;
@@ -251,7 +282,10 @@ export function MealComposer({
     if (sourceTab !== "recent" || activeFoodKey) { chooseFood(choice); return; }
     if (!choice.food) { chooseFood(choice, true); return; }
     const item = choice.items[0];
-    setPicking({ choice, portionId: item.portionId ?? choice.food.defaultPortionId, amount: String(item.amount ?? 1) });
+    const needsDetails = choice.food.details?.provenance === "community" && choice.food.barcode &&
+      [choice.food.calories, choice.food.proteinG, choice.food.carbsG, choice.food.fatG].every((value) => value == null);
+    setPicking({ choice, portionId: item.portionId ?? choice.food.defaultPortionId,
+      amount: String(item.amount ?? 1), lookup: needsDetails ? "pending" : "done" });
     (document.activeElement as HTMLElement | null)?.blur();
     requestAnimationFrame(() => picker.current?.scrollIntoView({ block: "nearest" }));
   }
@@ -731,11 +765,11 @@ export function MealComposer({
                         <button type="button" className="secondary compact" aria-label="Close portion picker" onClick={() => setPicking(null)}><X size={16} /></button>
                       </div>
                       <div className="input-grid">
-                        <label>Portion measure<select aria-label="Portion measure" value={picking.portionId} onChange={(event) => {
+                        <label>Portion measure<select aria-label="Portion measure" disabled={picking.lookup === "pending"} value={picking.portionId} onChange={(event) => {
                           const portion = picking.choice.food!.portions.find((p) => p.id === event.target.value)!;
                           setPicking({ ...picking, portionId: portion.id, amount: String(portion.defaultAmount) });
                         }}>{picking.choice.food.portions.map((portion) => <option key={portion.id} value={portion.id}>{portion.label}</option>)}</select></label>
-                        <label>Portion amount<input aria-label="Portion amount" inputMode="decimal" value={picking.amount} onChange={(event) => setPicking({ ...picking, amount: event.target.value })} /></label>
+                        <label>Portion amount<input aria-label="Portion amount" disabled={picking.lookup === "pending"} inputMode="decimal" value={picking.amount} onChange={(event) => setPicking({ ...picking, amount: event.target.value })} /></label>
                       </div>
                       {picking.choice.history && picking.choice.history.recentPortions.length > 0 && <div className="food-previous-portions" aria-label="Previously logged portions">
                         {picking.choice.history.recentPortions.filter((item) => item.amount && picking.choice.food!.portions.some((portion) => portion.id === (item.portionId ?? item.unit)))
@@ -743,10 +777,11 @@ export function MealComposer({
                             onClick={() => setPicking({ ...picking, portionId: item.portionId ?? item.unit, amount: String(item.amount) })}>{item.amount} {UNIT_LABELS[item.unit]}</button>)}
                       </div>}
                       {picking.choice.food.details?.basisNote && <p className="search-hint">{picking.choice.food.details.basisNote}</p>}
+                      {picking.lookup === "pending" && <p className="search-hint" role="status">Checking product nutrition…</p>}
                       <p className="food-portion-totals" aria-live="polite">
                         {selectedPortion?.calories ?? "—"} kcal · {selectedPortion?.proteinG ?? "—"} g protein · {selectedPortion?.carbsG ?? "—"} g carbs · {selectedPortion?.fatG ?? "—"} g fat
                       </p>
-                      <button type="button" disabled={!selectedPortion || working} onClick={() => {
+                      <button type="button" disabled={!selectedPortion || picking.lookup === "pending" || working} onClick={() => {
                         if (!selectedPortion) return;
                         chooseFood({ ...picking.choice, items: [{ ...selectedPortion, savedFoodId: picking.choice.savedFoodId ?? null }] }, true);
                       }}>Add to meal</button>
