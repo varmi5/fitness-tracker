@@ -23,6 +23,7 @@ export function fitnessMcp(userId: string, permissions: string[], db: AuthDataba
   }, { instructions: [
     "Use only this authenticated user's database records and timezone. For a usual food, search saved/frequent foods first; today's portion may differ.",
     "Log food only when requested, reuse an intent-specific idempotency key on retries, and append to the exact existing meal rather than duplicating it. Pass an explicit date/time for yesterday or another specified time. Confirm a plausible duplicate as an additional serving or correction only when unclear.",
+    "Use the drinks category for standalone beverages. Give each alcoholic drink its own specific item name, including when it accompanies food. Keep qualifiers such as alcohol-free or 0.0% in the item name. A saved drink recognized as alcohol updates that local day's streak check-in automatically.",
     "Report saved meal IDs and totals only after successful tool confirmation. Queued Google sync is not proof of a remote upload. Never silently change targets or settings; settings writes need explicit approval and their own permission.",
     "For sleep schedules, recovery, vitals or workouts, call get_health_history for the requested local dates. Sleep sessions include naps and stages; request includeStageIntervals=true for detailed timings for at most 31 days. Exclude ongoing, unprocessed or overlapping sessions from completed totals; missing data is unknown, not inactivity.",
     "Use returned timezone, sources, processing state and syncedAt. Historical sleep goals are preferences, not measured biological need. Food, wearable and calculated values are estimates, not diagnoses; never invent a Bevel score or muscle-repair percentage.",
@@ -137,7 +138,7 @@ export function fitnessMcp(userId: string, permissions: string[], db: AuthDataba
 
   register(
     "log_meal",
-    "Save a meal with one or more food items and return the saved meal ID, items, meal totals, and updated daily totals/allowance. When day, time, and consumedAt are omitted, this logs at the exact current local date and time; pass explicit day/time/consumedAt whenever the user specifies a different time (e.g. yesterday or before sleep). Reuse the same idempotencyKey on retries.",
+    "Save a meal with one or more food items and return the saved meal ID, items, meal totals, and updated daily totals/allowance. When day, time, and consumedAt are omitted, this logs at the exact current local date and time; pass explicit day/time/consumedAt whenever the user specifies a different time (e.g. yesterday or before sleep). Name drinks specifically (e.g. red wine or alcohol-free lager). A result with alcoholLogged=true counts the diary entry toward the alcohol check-in for its local date. Reuse the same idempotencyKey on retries.",
     logMealInput,
     (input) => data.log(input),
     { write: true, summarize: (input) => `${input.category}: ${input.name}` },
@@ -181,7 +182,7 @@ export function fitnessMcp(userId: string, permissions: string[], db: AuthDataba
 
   register(
     "update_meal",
-    "Update an existing meal by ID, move its date/time, replace items, or append additional food items via appendItems without creating duplicate meals. Pass idempotencyKey on retries.",
+    "Update an existing meal by ID, move its date/time, replace items, or append additional food items via appendItems without creating duplicate meals. Name alcoholic drinks specifically and retain alcohol-free qualifiers on edits. The alcohol check-in follows the saved diary items. Pass idempotencyKey on retries.",
     updateMealInput,
     (input) => data.update(input),
     { write: true, destructive: true, summarize: (input) => input.id },
