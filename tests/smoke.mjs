@@ -353,7 +353,10 @@ try {
   };
   await mcpCall("initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "smoke", version: "1" } });
   const listed = await mcpCall("tools/list", {});
-  assert.equal(listed.tools.length, 14);
+  assert.equal(listed.tools.length, 19);
+  for (const name of ["list_favourite_foods", "add_favourite_food", "remove_favourite_food", "update_saved_food", "save_food_alias"]) {
+    assert.ok(listed.tools.some((tool) => tool.name === name), `MCP must advertise ${name}`);
+  }
   const dailyLog = await mcpCall("tools/call", { name: "get_daily_log", arguments: { day: "2026-11-17" } });
   assert.equal(dailyLog.isError, false);
   assert.equal(JSON.parse(dailyLog.content[0].text).totals.calories, 257);
@@ -386,6 +389,33 @@ try {
   assert.notEqual(ownerSyncAfter.token, ownerSyncBefore.token);
   assert.equal(memberSyncAfter.token, memberSyncBefore.token);
   console.log("OAuth registration, PKCE, consent, token exchange, authenticated HTTP MCP tools, and user-scoped sync token passed.");
+
+  async function callFoodTool(name, args) {
+    const result = await mcpCall("tools/call", { name, arguments: args });
+    assert.equal(result.isError, false, result.content[0].text);
+    return JSON.parse(result.content[0].text);
+  }
+  const favourite = await callFoodTool("add_favourite_food", { catalogueId: "cofid:12-940", confirmation: "ADD" });
+  const savedFoodId = favourite.food.savedFoodId;
+  assert.equal(favourite.food.isFavourite, true);
+  assert.equal((await callFoodTool("add_favourite_food", { catalogueId: "cofid:12-940", confirmation: "ADD" })).food.savedFoodId, savedFoodId);
+  async function webFavourites(session) {
+    const response = await fetch(url("/api/foods?view=favourites"), { headers: { Cookie: session } });
+    assert.equal(response.status, 200);
+    return (await response.json()).results;
+  }
+  assert.ok((await webFavourites(cookie)).some((food) => food.savedFoodId === savedFoodId));
+  assert.ok((await webFavourites(memberCookie)).every((food) => food.savedFoodId !== savedFoodId));
+  await callFoodTool("save_food_alias", { savedFoodId, alias: "My egg alias", confirmation: "SAVE" });
+  assert.equal((await callFoodTool("search_foods", { query: "My egg alias" })).results[0].savedFoodId, savedFoodId);
+  await callFoodTool("update_saved_food", { savedFoodId, changes: { calories: 150 }, confirmation: "UPDATE" });
+  assert.equal((await callFoodTool("list_favourite_foods", { query: "My egg alias" })).foods[0].food.calories, 150);
+  await callFoodTool("remove_favourite_food", { savedFoodId, confirmation: "REMOVE" });
+  assert.equal((await webFavourites(cookie)).some((food) => food.savedFoodId === savedFoodId), false);
+  const webStar = await post("/api/foods", { action: "favourite", id: savedFoodId, isFavourite: true }, { Cookie: cookie });
+  assert.equal(webStar.status, 200);
+  assert.ok((await callFoodTool("list_favourite_foods", {})).foods.some((food) => food.savedFoodId === savedFoodId));
+  console.log("MCP and app share favourites, aliases and explicit saved food updates without crossing account boundaries.");
 
   const drinkDay = "2026-11-13";
   const movedDay = "2026-11-14";

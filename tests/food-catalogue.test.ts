@@ -4,15 +4,17 @@ import { after, before, test } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { catalogueById, catalogueCount, searchCatalogue } from "../lib/food-catalogue";
-import { calculateFoodPortion, foodToSavedInput } from "../lib/food-catalogue-model";
+import { calculateFoodPortion, foodToSavedInput, standardMeasures, type FoodDefinition } from "../lib/food-catalogue-model";
 import { parseBrandedFood, searchBrandedFoods } from "../lib/branded-foods";
 import { nutritionData } from "../lib/nutrition-data";
-import { mealItemInput } from "../lib/nutrition-model";
+import { addDays, localDay, mealItemInput } from "../lib/nutrition-model";
+import { discoverFoods } from "../lib/food-discovery";
+import { savedFoodLibrary } from "../lib/saved-foods";
 import * as schema from "../lib/schema";
 const pg = new PGlite(); const db = drizzle(pg, { schema });
 before(async () => {
   for (const file of (await readdir("migrations")).filter((name) => name.endsWith(".sql")).sort()) await pg.exec(await readFile(`migrations/${file}`, "utf8"));
-  for (const id of ["FOOD-A", "FOOD-B"]) await db.insert(schema.user).values({ id, name: id, email: `${id}@example.test`, createdAt: new Date(), updatedAt: new Date() });
+  for (const id of ["FOOD-A", "FOOD-B", "DISCOVERY-A", "DISCOVERY-B"]) await db.insert(schema.user).values({ id, name: id, email: `${id}@example.test`, createdAt: new Date(), updatedAt: new Date() });
 });
 after(() => pg.close());
 test("full UK catalogue and count portions scale without inventing unknown nutrients", () => {
@@ -44,6 +46,12 @@ test("branded drinks recognise compact ml/l units, label servings and whole pack
   const perServing = parseBrandedFood({ ...rawProduct, nutriments: { "energy-kcal_serving": 100 } })!;
   assert.equal(perServing.calories, 40);
   assert.equal(parseBrandedFood({ ...rawProduct, nutriments: { "energy-kcal": 100 } }), null);
+  const dry = parseBrandedFood({ ...rawProduct, product_name: "Hot Chocolate Powder", quantity: "350 g",
+    serving_size: "200 ml prepared", serving_quantity: 200, serving_quantity_unit: "ml",
+    nutriments: { "energy-kcal_100g": 366, "energy-kcal_serving": 128 } })!;
+  assert.equal(dry.basisUnit, "g");
+  assert.equal(dry.details?.preparation, "dry");
+  assert.equal(dry.portions.some((p) => p.unit === "ml"), false);
 });
 test("custom foods, favourites, portion snapshots and edits stay isolated per user", async () => {
   const a = nutritionData(db, "FOOD-A"), b = nutritionData(db, "FOOD-B");
@@ -80,4 +88,93 @@ test("branded search uses full text/brand query, caches public results and skips
     const row = (await db.select().from(schema.foodProviderCache))[0];
     assert.equal(row.key.includes("Alpro"), false);
   } finally { globalThis.fetch = original; }
+});
+
+test("ranked food discovery recalls old branded entries, respects explicit brands and keeps private aliases isolated", async () => {
+  const user = "DISCOVERY-A";
+  const diary = nutritionData(db, user);
+  const foods = savedFoodLibrary(db, user);
+  const today = localDay(new Date());
+  const oldDay = addDays(today, -25);
+  const item = (name: string, brand: string, calories: number): FoodDefinition => ({
+    id: `example:${brand}:${name}`, name, brand, foodType: "food", source: "Test packet label",
+    details: { preparation: "frozen", provenance: "packet_label" }, basisAmount: 100, basisUnit: "g",
+    calories, proteinG: 3, portions: standardMeasures("g"), defaultPortionId: "g",
+  });
+  const iceland = item("Jacket Potatoes", "Iceland", 85);
+  const mccain = item("Ready Baked Jackets", "McCain", 93);
+  const old = await diary.log({ day: oldDay, time: "18:00", category: "dinner", name: "Test Iceland dinner",
+    items: [calculateFoodPortion(iceland, "g", 200)] });
+  for (const day of [today, addDays(today, -1), addDays(today, -2)]) {
+    await diary.log({ day, time: "17:00", category: "dinner", name: "Test McCain dinner", items: [calculateFoodPortion(mccain, "g", 150)] });
+  }
+  const bulk = await diary.log({ day: today, time: "19:00", category: "snacks", name: "Test recent history",
+    items: [{ name: "Sea salt bread", calories: 130 }] });
+  await db.insert(schema.mealItem).values(Array.from({ length: 205 }, (_, index) => ({
+    id: `food-recall-fixture-${index}`, mealId: bulk.meal.id, userId: user, name: "Uniquely repeated toast",
+    sortOrder: index + 1, calories: 110, amount: 40, unit: "g", estimationMethod: "weighed",
+  })));
+  const remembered = await discoverFoods(db, user, "jacket potato");
+  assert.ok(remembered.results.some((r) => r.food?.brand === "Iceland" && r.history?.lastConsumed === oldDay));
+  assert.ok(remembered.results.some((r) => r.food?.brand === "McCain" && r.history?.windows.days7 === 3));
+  assert.equal((await discoverFoods(db, user, "jacket potato", { historyWindow: "7" })).results.some((r) => r.food?.brand === "Iceland"), false);
+  assert.equal((await discoverFoods(db, user, "jacket potato", { historyWindow: "30" })).results.some((r) => r.food?.brand === "Iceland"), true);
+  const olderDay = addDays(today, -120);
+  await diary.log({ day: olderDay, time: "17:00", category: "snacks", name: "Test vintage pudding",
+    items: [{ name: "Westerly semolina pudding", amount: 180, unit: "g", calories: 121 }] });
+  assert.equal((await discoverFoods(db, user, "westerly semolina", { historyWindow: "90" })).results.length, 0);
+  assert.equal((await discoverFoods(db, user, "westerly semolina", { historyWindow: "365" })).results[0].history?.lastConsumed, olderDay);
+
+  const branded = await foods.addFavourite({ mealItemId: old.meal.items[0].id });
+  assert.equal((await foods.addFavourite({ mealItemId: old.meal.items[0].id })).id, branded.id);
+  const popular = remembered.results.find((r) => r.food?.brand === "McCain")!;
+  await foods.addFavourite({ mealItemId: popular.history!.mealItemId });
+  assert.equal((await discoverFoods(db, user, "Iceland jacket potato")).results[0].food?.brand, "Iceland");
+  assert.equal((await discoverFoods(db, user, "McCain jacket")).results[0].food?.brand, "McCain");
+  const fish = await discoverFoods(db, user, "sea bream");
+  assert.ok(fish.results.length > 0);
+  assert.ok(fish.results.every((r) => !/bread/i.test(r.name)));
+
+  const dip = item("Dip & Crunch Original", "Laughing Cow", 220);
+  const saved = await foods.addFavourite({ food: dip });
+  await foods.saveAlias(saved.id, "Dip n crunch");
+  assert.equal((await discoverFoods(db, user, "dip n crunch")).results[0].savedFoodId, saved.id);
+  assert.equal((await discoverFoods(db, "DISCOVERY-B", "dip n crunch")).results.length, 0);
+  await assert.rejects(() => savedFoodLibrary(db, "DISCOVERY-B").addFavourite({ mealItemId: old.meal.items[0].id }), /not found/i);
+  await assert.rejects(() => savedFoodLibrary(db, "DISCOVERY-B").updateSavedFood(saved.id, { calories: 1 }), /not found/i);
+  assert.equal((await foods.listFavourites("", 1)).nextCursor, "1");
+  assert.equal((await foods.listFavourites("dip n crunch", 20)).foods[0].savedFoodId, saved.id);
+
+  await foods.updateSavedFood(branded.id, { calories: 97, details: { usualPortion: { portionId: "g", amount: 160 } } });
+  const corrected = (await discoverFoods(db, user, "Iceland jacket potato")).results[0];
+  assert.equal(corrected.food?.calories, 97);
+  assert.equal(corrected.food?.portions.find((p) => p.id === "g")?.defaultAmount, 160);
+  assert.equal((await diary.daily(oldDay)).meals[0].items[0].calories, 170);
+  await foods.setFavourite(branded.id, false);
+  assert.equal((await foods.listFavourites("Iceland jacket", 20)).foods.length, 0);
+  assert.equal((await diary.daily(oldDay)).meals[0].items[0].calories, 170);
+
+  const shake = await foods.addFavourite({ food: {
+    name: "Vanilla Vegan Protein", brand: "Bulk", source: "Test packet label", basisAmount: 35, basisUnit: "g",
+    calories: 127, proteinG: 25, fibreG: null,
+    portions: [...standardMeasures("g", 35), { id: "scoop", label: "Scoop (35 g)", unit: "scoop", baseAmount: 35, defaultAmount: 1, estimated: false }],
+    defaultPortionId: "scoop", details: { preparation: "dry", variant: "Vanilla", provenance: "packet_label",
+      usualPortion: { portionId: "scoop", amount: 1 } },
+  } });
+  await foods.saveAlias(shake.id, "my vegan shake");
+  const protein = (await discoverFoods(db, user, "my vegan shake")).results[0].food!;
+  assert.equal(protein.basisAmount, 35);
+  assert.equal(calculateFoodPortion(protein, "scoop", 1).calories, 127);
+  assert.equal(calculateFoodPortion(protein, "scoop", 1).proteinG, 25);
+  assert.equal(calculateFoodPortion(protein, "scoop", 1).fibreG, null);
+
+  const original = globalThis.fetch;
+  globalThis.fetch = (async () => { throw new Error("Provider offline"); }) as typeof fetch;
+  try {
+    const withProvider = await discoverFoods(db, user, "Iceland jacket potato", { includeProducts: true });
+    assert.equal(withProvider.results[0].food?.brand, "Iceland");
+    assert.match(withProvider.providerMessage ?? "", /unavailable/i);
+  } finally {
+    globalThis.fetch = original;
+  }
 });

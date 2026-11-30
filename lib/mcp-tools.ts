@@ -7,7 +7,8 @@ import { readScope, writeScope, settingsScope } from "./mcp-config";
 import { NutritionError, nutritionData } from "./nutrition-data";
 import { macroPlanInput, macroTargetInput, rebalanceMacros, macroEnergy } from "./macro-targets";
 import { reminderInput, reminderSettings, saveReminderSettings } from "./reminders";
-import { searchBrandedFoods } from "./branded-foods";
+import { discoverFoods, historyWindows } from "./food-discovery";
+import { aliasInput, favouriteSourceInput, foodCursor, savedFoodLibrary, savedFoodPatch } from "./saved-foods";
 import { historyInput, logMealInput, updateMealInput } from "./nutrition-model";
 import { getDatabase } from "./runtime";
 import { trackerData } from "./tracker-data";
@@ -24,12 +25,14 @@ export function fitnessMcp(userId: string, permissions: string[], db: AuthDataba
     "Use only this authenticated user's database records and timezone. For a usual food, search saved/frequent foods first; today's portion may differ.",
     "Log food only when requested, reuse an intent-specific idempotency key on retries, and append to the exact existing meal rather than duplicating it. Pass an explicit date/time for yesterday or another specified time. Confirm a plausible duplicate as an additional serving or correction only when unclear.",
     "Use the drinks category for standalone beverages. Give each alcoholic drink its own specific item name, including when it accompanies food. Keep qualifiers such as alcohol-free or 0.0% in the item name. A saved drink recognized as alcohol updates that local day's streak check-in automatically.",
+    "Search saved foods, favourites and consumption history before estimating. Use verified packet nutrition and the usual portion when appropriate, and tell the user when you assume it. For ambiguous branded food, show relevant candidates and ask which one applies. Searching or favouriting never logs food. Save favourites and aliases only when the user requests or confirms the change.",
     "Report saved meal IDs and totals only after successful tool confirmation. Queued Google sync is not proof of a remote upload. Never silently change targets or settings; settings writes need explicit approval and their own permission.",
     "For sleep schedules, recovery, vitals or workouts, call get_health_history for the requested local dates. Sleep sessions include naps and stages; request includeStageIntervals=true for detailed timings for at most 31 days. Exclude ongoing, unprocessed or overlapping sessions from completed totals; missing data is unknown, not inactivity.",
     "Use returned timezone, sources, processing state and syncedAt. Historical sleep goals are preferences, not measured biological need. Food, wearable and calculated values are estimates, not diagnoses; never invent a Bevel score or muscle-repair percentage.",
     "Health reads remain accessible with fitness:read regardless of Home visibility or manual nutrition mode. Screen features do not imply MCP access to private physique photos, profile edits or detailed Hevy sets. Phone reminders are opt-in FitnessTrackr PWA notifications, not ChatGPT app notifications. Ordinary backend updates do not require new consent on every call.",
   ].join(" ") });
   const data = nutritionData(db, userId);
+  const foods = savedFoodLibrary(db, userId);
 
   const format = (payload: unknown, isError = false) => ({
     content: [{ type: "text" as const, text: JSON.stringify(payload) }],
@@ -205,9 +208,10 @@ export function fitnessMcp(userId: string, permissions: string[], db: AuthDataba
 
   register(
     "search_saved_foods",
-    "Search saved foods, homemade batch recipes, reusable meal templates, frequently logged foods, and UK CoFID staples.",
-    z.object({ query: z.string().max(150).default(""), limit: z.number().int().min(1).max(30).default(10) }),
-    ({ query, limit }) => data.library(query, limit),
+    "Search your favourites, private saved foods, aliases, recipes and recorded foods. History defaults to all recorded dates and can be limited to the last 7, 30, 90 or 365 days. Results show prior portions, frequency, product identity and nutrition source.",
+    z.object({ query: z.string().max(150).default(""), limit: z.number().int().min(1).max(30).default(10),
+      cursor: foodCursor, historyWindow: z.enum(historyWindows).default("all") }),
+    ({ query, ...options }) => discoverFoods(db, userId, query, options),
     { summarize: ({ query }) => query || "all" },
   );
 
@@ -243,9 +247,41 @@ export function fitnessMcp(userId: string, permissions: string[], db: AuthDataba
     { summarize: ({ from, to }) => `${from}..${to}` },
   );
 
-  register("search_foods", "Search your private foods and 2,887 UK reference foods. Set includeProducts=true to search public branded products by food or brand name. Portion options include eggs, slices, ml and label servings.",
-    z.object({ query: z.string().min(1).max(100), includeProducts: z.boolean().default(false) }),
-    async ({ query, includeProducts }) => ({ ...await data.library(query, 20), products: includeProducts ? await searchBrandedFoods(db, userId, query) : [] }));
+  register("search_foods",
+    "Search your favourites, diary history and UK CoFID with relevance-first ranking. Use includeProducts only to check public brands or a barcode, and send only product search terms. If products differ by brand, preparation or basis, ask which one applies. Unknown nutrients are null.",
+    z.object({ query: z.string().min(1).max(100), includeProducts: z.boolean().default(false),
+      limit: z.number().int().min(1).max(30).default(20), cursor: foodCursor, historyWindow: z.enum(historyWindows).default("all") }),
+    ({ query, ...options }) => discoverFoods(db, userId, query, options));
+
+  register("list_favourite_foods",
+    "List your favourite foods and recipes, with nutrition basis, provenance, brand, usual portions and saved-food IDs. Pass the returned nextCursor for another page.",
+    z.object({ query: z.string().max(100).default(""), limit: z.number().int().min(1).max(50).default(20), cursor: foodCursor }),
+    ({ query, limit, cursor }) => foods.listFavourites(query, limit, cursor));
+
+  register("add_favourite_food",
+    "Favourite a food only when the user explicitly asks or approves the specific product. Supply exactly one of savedFoodId, mealItemId, catalogueId, barcode or food. A new food definition gives the nutrition basis, portions and provenance. Repeated requests reuse the saved food. This never logs a meal.",
+    favouriteSourceInput.extend({ confirmation: z.literal("ADD") }),
+    async ({ confirmation: _confirmation, ...source }) => ({ food: foods.asResult(await foods.addFavourite(source)) }),
+    { write: true });
+
+  register("remove_favourite_food",
+    "Remove favourite status from the specified saved food. Use after the user explicitly requests or confirms removal. The saved food and historical meal items are preserved.",
+    z.object({ savedFoodId: z.string().min(1).max(64), confirmation: z.literal("REMOVE") }),
+    async ({ savedFoodId }) => ({ food: foods.asResult(await foods.setFavourite(savedFoodId, false)) }),
+    { write: true, destructive: true });
+
+  register("update_saved_food",
+    "Update the named saved food only when the user requests or confirms the exact changes. Specify just the fields to change. Details can include variant, aliases, raw/frozen/dry/cooked/prepared basis, basis notes, provenance and usual portion. Updated nutrition applies to future logs. Never update past diary values.",
+    z.object({ savedFoodId: z.string().min(1).max(64), changes: savedFoodPatch, confirmation: z.literal("UPDATE") }),
+    async ({ savedFoodId, changes }) => ({ food: foods.asResult(await foods.updateSavedFood(savedFoodId, changes)) }),
+    { write: true, destructive: true });
+
+  register("save_food_alias",
+    "Save a user-confirmed private alias for an existing saved food ID. Use the specific product the user selected. An alias affects future search only.",
+    z.object({ savedFoodId: z.string().min(1).max(64), alias: aliasInput, confirmation: z.literal("SAVE") }),
+    async ({ savedFoodId, alias }) => ({ food: foods.asResult(await foods.saveAlias(savedFoodId, alias)) }),
+    { write: true });
+
   register("preview_nutrition_targets", "Preview rebalancing a nutrition target. Keeps protein and fibre fixed, adjusts carbs and fat to fit calories. This does not save anything.",
     macroPlanInput, async (input) => { const plan = rebalanceMacros(input); return { ...plan, macroEnergyKcal: macroEnergy(plan), saved: false }; });
   register("set_nutrition_targets", "Save the user's calorie, protein, carbohydrate, fat and fibre targets from an effective date. Only after the user explicitly requests or approves this exact plan. Confirm with confirmation='APPLY'. Never change targets while just logging a meal.",

@@ -72,7 +72,7 @@ def expected_files():
     text = skill.decode('utf-8')
     require(text.startswith('---\nname: fitness-nutrition-mcp\ndescription:'), 'Skill frontmatter is missing.')
     tools = set(re.findall(r'\bregister\(\s*"([^"]+)"', (REPO / 'lib/mcp-tools.ts').read_text()))
-    mentioned = set(re.findall(r'`((?:get_|set_|search_|preview_)[a-z_]+|log_meal|update_meal|delete_meal)`', text))
+    mentioned = set(re.findall(r'`((?:get_|set_|search_|preview_)[a-z_]+|log_meal|update_meal|delete_meal|(?:list|add|remove)_favourite_foods?|update_saved_food|save_food_alias)`', text))
     require(mentioned <= tools, 'Skill mentions tools not exposed by this server: ' + ', '.join(sorted(mentioned - tools)))
     compat = {key: manifest[key] for key in ('name', 'version', 'description', 'author')}
     compat.update(interface=interface, skills='./skills', mcpServers='./.mcp.json')

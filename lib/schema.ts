@@ -1,5 +1,6 @@
 import type { PhysiqueProtection, PhysiqueShareProtection, PhysiqueVault } from "./physique-protection";
 import type { SourceSettings } from "./data-source-settings";
+import type { FoodDetails } from "./nutrition-model";
 import { sql } from "drizzle-orm";
 import { boolean, date, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
@@ -139,10 +140,15 @@ export const savedFood = pgTable("saved_food", {
   foodType: text("food_type").notNull().default("food"),
   portionsJson: jsonb("portions_json").notNull().default([]), defaultPortionId: text("default_portion_id"),
   sourceName: text("source_name").notNull().default("Custom"), sourceId: text("source_id"), sourceUrl: text("source_url"),
+  details: jsonb("details").$type<FoodDetails>().notNull().default({}),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   useCount: integer("use_count").notNull().default(0),
   lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-}, (t) => [index("saved_food_user_idx").on(t.userId, t.useCount, t.name)]);
+}, (t) => [index("saved_food_user_idx").on(t.userId, t.useCount, t.name),
+  index("saved_food_favourite_idx").on(t.userId, t.id).where(sql`${t.isFavourite}`),
+  index("saved_food_source_idx").on(t.userId, t.sourceId),
+]);
 
 export const meal = pgTable("meal", {
   id: text().primaryKey(),

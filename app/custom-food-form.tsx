@@ -1,10 +1,14 @@
 "use client";
 import { useState } from "react";
 import { standardMeasures, UNIT_LABELS } from "../lib/food-catalogue-model";
-import { UNITS, templateInput, foodMeasureInput, type FoodUnit } from "../lib/nutrition-model";
+import { UNITS, templateInput, foodMeasureInput, type FoodUnit, type FoodDetails } from "../lib/nutrition-model";
 import type { FoodLibrary } from "./types";
 export function CustomFoodForm({ editing, onDone, onCancel }: { editing?: FoodLibrary["saved"][number]; onDone: (name: string) => void; onCancel: () => void }) {
   const [name, setName] = useState(editing?.name ?? ""); const [brand, setBrand] = useState(editing?.brand ?? "");
+  const [variant, setVariant] = useState(editing?.details.variant ?? "");
+  const [preparation, setPreparation] = useState<FoodDetails["preparation"]>(editing?.details.preparation);
+  const [basisNote, setBasisNote] = useState(editing?.details.basisNote ?? "");
+  const [packetLabel, setPacketLabel] = useState(editing?.details.provenance === "packet_label");
   const [foodType, setFoodType] = useState(editing?.foodType ?? "food");
   const [amount, setAmount] = useState(String(editing?.defaultAmount ?? 100));
   const [unit, setUnit] = useState<FoodUnit>((editing?.defaultUnit as FoodUnit) ?? "g");
@@ -16,7 +20,8 @@ export function CustomFoodForm({ editing, onDone, onCancel }: { editing?: FoodLi
     setError("");
     const base = Number(amount);
     if (!base || base <= 0) { setError("Enter the quantity that your nutrition values describe."); return; }
-    const portions = editing && editing.defaultUnit === unit ? foodMeasureInput.array().parse(editing.portionsJson) : standardMeasures(unit, base);
+    const savedPortions = editing && editing.defaultUnit === unit ? foodMeasureInput.array().parse(editing.portionsJson) : [];
+    const portions = savedPortions.length ? savedPortions.filter((p) => !measureName.trim() || p.id !== "custom-portion") : standardMeasures(unit, base);
     if (measureName.trim()) {
       const size = Number(measureSize);
       if (!size || size <= 0) { setError("Enter the weight or volume of your named portion."); return; }
@@ -24,7 +29,11 @@ export function CustomFoodForm({ editing, onDone, onCancel }: { editing?: FoodLi
     }
     const raw = { id: editing?.id, kind: "food", name, brand, foodType, defaultAmount: base, defaultUnit: unit,
       ...Object.fromEntries(Object.entries(nutrition).map(([k, v]) => [k, v.trim() === "" ? null : Number(v)])),
-      isFavourite: favourite, portionsJson: portions, defaultPortionId: portions[0].id, sourceName: "Custom" };
+      isFavourite: favourite, portionsJson: portions, defaultPortionId: portions[0].id,
+      barcode: editing?.barcode, sourceId: editing?.sourceId, sourceUrl: editing?.sourceUrl,
+      sourceName: packetLabel ? "Packet label" : editing?.sourceName === "Packet label" ? "Custom" : (editing?.sourceName ?? "Custom"),
+      details: { variant, basisNote, ...(preparation ? { preparation } : {}), provenance: packetLabel ? "packet_label" :
+        editing?.details.provenance && editing.details.provenance !== "packet_label" ? editing.details.provenance : "custom" } };
     const parsed = templateInput.safeParse(raw);
     if (!parsed.success) { setError(parsed.error.issues[0]?.message ?? "Check the food details."); return; }
     setBusy(true);
@@ -46,6 +55,14 @@ export function CustomFoodForm({ editing, onDone, onCancel }: { editing?: FoodLi
       <label>Nutrition unit<select value={unit} onChange={(e) => { const next = e.target.value as FoodUnit; setUnit(next); if (!["g", "ml"].includes(next)) setAmount("1"); }}>{UNITS.map((u) => <option key={u} value={u}>{UNIT_LABELS[u]}</option>)}</select></label>
       {[["calories", "Calories (kcal)"], ["proteinG", "Protein (g)"], ["carbsG", "Carbohydrates (g)"], ["fatG", "Fat (g)"], ["fibreG", "Fibre (g)"]].map(([key, label]) => <label key={key}>{label}<input inputMode="decimal" value={nutrition[key]} onChange={(e) => setNutrition((n) => ({ ...n, [key]: e.target.value }))} /></label>)}
     </div>
+    <details><summary>Variant and nutrition basis</summary><div className="input-grid">
+      <label>Variant<input value={variant} maxLength={100} onChange={(event) => setVariant(event.target.value)} placeholder="e.g. Vanilla or light" /></label>
+      <label>Preparation<select value={preparation ?? ""} onChange={(event) => setPreparation((event.target.value || undefined) as FoodDetails["preparation"])}>
+        <option value="">Unspecified</option><option value="raw">Raw</option><option value="frozen">Frozen</option><option value="dry">Dry</option><option value="cooked">Cooked</option><option value="prepared">Prepared</option>
+      </select></label>
+      <label>Basis note<input value={basisNote} maxLength={240} onChange={(event) => setBasisNote(event.target.value)} placeholder="e.g. Weigh powder before adding water" /></label>
+      <label className="check-row"><input type="checkbox" checked={packetLabel} onChange={(event) => setPacketLabel(event.target.checked)} /> Verified from the packet label</label>
+    </div></details>
     {["g", "ml"].includes(unit) && <details><summary>Add a named portion (optional)</summary><div className="input-grid">
       <label>Portion name<input value={measureName} onChange={(e) => setMeasureName(e.target.value)} placeholder="e.g. One egg, one scoop, one glass" /></label>
       <label>One portion equals ({unit})<input inputMode="decimal" value={measureSize} onChange={(e) => setMeasureSize(e.target.value)} /></label>

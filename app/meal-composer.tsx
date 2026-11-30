@@ -1,10 +1,10 @@
 "use client";
 
-import { foodEmoji } from "../lib/food-emoji";
+import type { FoodView } from "../lib/food-discovery";
 
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
-import { Camera, Plus, Search, Star, Trash2, X } from "lucide-react";
+import { Camera, Plus, Search, Star, Trash2, Utensils, X } from "lucide-react";
 
 const BarcodeScanner = dynamic(() => import("./barcode-scanner").then((m) => m.BarcodeScanner), {
   ssr: false,
@@ -13,7 +13,7 @@ const BarcodeScanner = dynamic(() => import("./barcode-scanner").then((m) => m.B
 import { portionBasis, scalePortion, type PortionBasis } from "../lib/food-portion";
 import { localTime } from "../lib/nutrition-model";
 import { CustomFoodForm } from "./custom-food-form";
-import { calculateFoodPortion, foodToSavedInput, UNIT_LABELS, type FoodDefinition } from "../lib/food-catalogue-model";
+import { calculateFoodPortion, UNIT_LABELS, type FoodDefinition } from "../lib/food-catalogue-model";
 import { useFoodSuggestions, definitionChoice, type FoodChoice } from "./food-suggestions";
 import type { MealRecord } from "../lib/nutrition-data";
 import {
@@ -136,10 +136,16 @@ export function MealComposer({
   const [query, setQuery] = useState("");
   const [creatingFood, setCreatingFood] = useState(false);
   const [activeFoodKey, setActiveFoodKey] = useState<string | null>(null);
-  const searchEnabled = !creatingFood && (sourceTab === "recent" || sourceTab === "recipes" || sourceTab === "uk" || activeFoodKey !== null);
-  const { suggestions: allSuggestions, library, searching, productSearching, providerMessage, failed, refresh } = useFoodSuggestions(query, searchEnabled);
-  const [filter, setFilter] = useState<"all" | "favourites" | "mine" | "drinks">("all");
-  const suggestions = allSuggestions.filter((choice) => filter === "all" || filter === "favourites" && choice.isFavourite || filter === "mine" && choice.savedFoodId || filter === "drinks" && choice.food?.foodType === "drink");
+  const [filter, setFilter] = useState<FoodView>("recent");
+  const view = sourceTab === "recipes" ? "recipes" : sourceTab === "manual" || sourceTab === "uk" ? "all" : filter;
+  const searchEnabled = !creatingFood && (sourceTab !== "manual" || activeFoodKey !== null);
+  const { suggestions, library, searching, productSearching, providerMessage, failed, refresh,
+    loadMore, loadingMore, nextCursor, pageError } = useFoodSuggestions(query, view, searchEnabled);
+  const [picking, setPicking] = useState<{ choice: FoodChoice; portionId: string; amount: string } | null>(null);
+  const picker = useRef<HTMLElement>(null);
+  const selectedPortion = picking && Number(picking.amount) > 0 && Number(picking.amount) <= 20000 && picking.choice.food ?
+    calculateFoodPortion(picking.choice.food, picking.portionId, Number(picking.amount)) : null;
+  const draftCount = items.filter((item) => item.name.trim()).length;
   const [editingCustom, setEditingCustom] = useState<FoodLibrary["saved"][number] | undefined>();
   const [selectedFood, setSelectedFood] = useState<FoodChoice | null>(null);
   const [foodBusy, setFoodBusy] = useState(false);
@@ -241,7 +247,22 @@ export function MealComposer({
     }, 120);
   }
 
-  function chooseFood(choice: FoodChoice) {
+  function openFood(choice: FoodChoice) {
+    if (sourceTab !== "recent" || activeFoodKey) { chooseFood(choice); return; }
+    if (!choice.food) { chooseFood(choice, true); return; }
+    const item = choice.items[0];
+    setPicking({ choice, portionId: item.portionId ?? choice.food.defaultPortionId, amount: String(item.amount ?? 1) });
+    (document.activeElement as HTMLElement | null)?.blur();
+    requestAnimationFrame(() => picker.current?.scrollIntoView({ block: "nearest" }));
+  }
+
+  function changeQuery(value: string) {
+    setQuery(value); setActiveSuggestion(-1); setPicking(null);
+    if (sourceTab === "recent" && value.trim() && filter === "recent") setFilter("all");
+    if (sourceTab === "recent" && !value.trim() && filter === "all") setFilter("recent");
+  }
+
+  function chooseFood(choice: FoodChoice, keepSearching = false) {
     if (choice.food?.foodType === "drink" && !editingMeal && items.every((item) => !item.name.trim())) setCategory("drinks");
     setSelectedFood(choice);
     const incoming: DraftItem[] = choice.items.map((item) => {
@@ -257,11 +278,13 @@ export function MealComposer({
     if (activeFoodKey) {
       setItems((prev) => prev.map((item) => item.key === activeFoodKey ? { ...incoming[0], key: item.key } : item));
     } else {
-      addDraftItems(incoming, choice.name);
+      addDraftItems(incoming, choice.name, keepSearching);
     }
     if (choice.ingredients && !ingredients) setIngredients(choice.ingredients);
     if (choice.cookingMethod && !cookingMethod) setCookingMethod(choice.cookingMethod);
-    setActiveFoodKey(null); setQuery(""); setActiveSuggestion(-1);
+    setActiveFoodKey(null); setPicking(null);
+    if (!keepSearching) setQuery("");
+    setActiveSuggestion(-1);
     (document.activeElement as HTMLElement | null)?.blur();
     // Do not focus a field here: choosing a food must not open the phone keyboard.
   }
@@ -278,11 +301,14 @@ export function MealComposer({
     if (foodBusy) return; setFoodBusy(true); setError("");
     try {
       const payload = choice.savedFoodId ? { action: "favourite", id: choice.savedFoodId, isFavourite: !choice.isFavourite } :
-        choice.food ? { action: "save", food: foodToSavedInput(choice.food, true) } : null;
+        choice.history ? { action: "add-favourite", food: { mealItemId: choice.history.mealItemId } } :
+        choice.food ? { action: "add-favourite", food: { catalogueId: choice.food.id } } : null;
       if (!payload) return;
       const response = await fetch("/api/foods", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       const result = await response.json(); if (!response.ok) throw new Error(result.message ?? "Could not save favourite.");
-      setSelectedFood({ ...choice, savedFoodId: result.food.id, isFavourite: result.food.isFavourite });
+      const updated = { ...choice, savedFoodId: result.food.id, isFavourite: result.food.isFavourite };
+      setSelectedFood((old) => old?.key === choice.key ? updated : old);
+      setPicking((old) => old?.choice.key === choice.key ? { ...old, choice: updated } : old);
       setItems((old) => old.map((item) => item.foodSnapshot?.id === choice.food?.id ? { ...item, savedFoodId: result.food.id } : item));
       refresh();
     } catch (e) { setError(e instanceof Error ? e.message : "Could not update favourite."); }
@@ -304,34 +330,62 @@ export function MealComposer({
       event.preventDefault();
       setActiveSuggestion((index) => (index + (event.key === "ArrowDown" ? 1 : -1) + choices.length) % Math.max(choices.length, 1));
     } else if (event.key === "Enter" && choices.length) {
-      event.preventDefault(); chooseFood(choices[Math.max(0, activeSuggestion)] ?? choices[0]);
+      event.preventDefault(); openFood(choices[Math.max(0, activeSuggestion)] ?? choices[0]);
     } else if (event.key === "Escape" && activeFoodKey) {
       event.preventDefault(); event.stopPropagation(); setActiveFoodKey(null);
     }
   }
 
   function suggestionList(choices: FoodChoice[], id: string) {
-    return <div className="food-suggestions" role="listbox" id={id} aria-label="Food suggestions">
-      {choices.map((choice, index) => <button type="button" role="option" aria-selected={activeSuggestion === index}
-        id={`${id}-${index}`} key={choice.key} className="food-suggestion" disabled={working}
-        onClick={() => chooseFood(choice)}>
-        <span className="food-suggestion-emoji" aria-hidden="true">{foodEmoji(choice.name, choice.food?.foodType === "drink" ? "drinks" : undefined)}</span>
-        <span className="food-suggestion-copy"><strong>{choice.isFavourite && <Star size={13} aria-label="Favourite" />} {choice.name}</strong><small>{choice.source} · {choice.detail}</small></span>
-        <span className="food-suggestion-energy">{choice.items.every((item) => item.calories != null)
-          ? `${Math.round(choice.items.reduce((sum, item) => sum + (item.calories ?? 0), 0))} kcal` : "kcal —"}<span className="food-suggestion-plus" aria-hidden="true"><Plus size={15} /></span></span>
-      </button>)}
+    return <div className="food-suggestions" role="grid" id={id} aria-label="Food suggestions">
+      {choices.map((choice, index) => {
+        const food = choice.food;
+        const title = food?.name ?? choice.name;
+        const total = (key: "calories" | "proteinG") => choice.items.every((item) => item[key] != null)
+          ? choice.items.reduce((sum, item) => sum + (item[key] ?? 0), 0) : null;
+        const calories = total("calories");
+        const protein = total("proteinG");
+        const source = food?.details?.provenance === "packet_label" ? "Verified packet label" :
+          food?.details?.provenance === "community" ? "Open Food Facts · community" : choice.source;
+        return <div className="food-result-row" role="row" key={choice.key} aria-selected={activeSuggestion === index}>
+          <div role="gridcell" className="food-result-main">
+            <button type="button" id={`${id}-${index}`} className="food-suggestion" disabled={working} onClick={() => openFood(choice)}>
+              <span className="food-suggestion-emoji" aria-hidden="true">
+                {food?.details?.imageUrl ? <img src={food.details.imageUrl} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <Utensils size={17} />}
+              </span>
+              <span className="food-suggestion-copy">
+                <strong>{title}</strong>
+                {food?.brand && !title.toLowerCase().includes(food.brand.toLowerCase()) && <small>{food.brand}</small>}
+                <small>{choice.detail} · {source}{food?.details?.preparation && ` · ${food.details.preparation}`}</small>
+                {choice.history && <small>Last logged {new Date(choice.history.lastConsumed + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })}</small>}
+              </span>
+              <span className="food-suggestion-energy">
+                {calories == null ? "— kcal" : `${Math.round(calories)} kcal`}
+                {protein != null && <small>{Math.round(protein * 10) / 10} g protein</small>}
+              </span>
+            </button>
+          </div>
+          <div role="gridcell">
+            <button type="button" className="food-result-star" aria-pressed={Boolean(choice.isFavourite)}
+              aria-label={`${choice.isFavourite ? "Unfavourite" : "Favourite"} ${choice.name}`} disabled={foodBusy || working}
+              onClick={() => void toggleFavourite(choice)}><Star size={17} fill={choice.isFavourite ? "currentColor" : "none"} /></button>
+          </div>
+        </div>;
+      })}
     </div>;
   }
 
-  function addDraftItems(incoming: DraftItem[], suggestedMealName?: string) {
+  function addDraftItems(incoming: DraftItem[], suggestedMealName?: string, keepSearching = false) {
     setItems((prev) => {
       const cleaned = prev.filter((i) => i.name.trim() !== "" || i.calories.trim() !== "");
       return [...cleaned, ...incoming.map((item) => ({ ...item, basis: portionBasis(item) }))];
     });
     if (!mealName.trim() && suggestedMealName) setMealName(suggestedMealName);
-    setSourceTab("manual");
-    setActiveFoodKey(null); setQuery("");
-    modalBody.current?.scrollTo({ top: 0, behavior: "instant" });
+    if (!keepSearching) {
+      setSourceTab("manual");
+      setActiveFoodKey(null); setQuery("");
+      modalBody.current?.scrollTo({ top: 0, behavior: "instant" });
+    }
   }
 
   function addUkStaple(staple: FoodLibrary["ukStaples"][number], gramsStr = "100") {
@@ -590,7 +644,7 @@ export function MealComposer({
                   ["recent", "Search"],
                   ["recipes", "Recipes"],
                   ["uk", "Barcode"],
-                  ["manual", `Meal (${items.filter((i) => i.name.trim()).length || items.length})`],
+                  ["manual", draftCount ? `Meal (${draftCount})` : "Meal"],
                 ] as const
               ).map(([key, label]) => (
                 <button
@@ -599,7 +653,7 @@ export function MealComposer({
                   aria-pressed={sourceTab === key}
                   onClick={() => {
                     setSourceTab(key);
-                    setActiveFoodKey(null);
+                    setPicking(null); setActiveFoodKey(null);
                     setQuery("");
                     setActiveSuggestion(-1);
                     modalBody.current?.scrollTo({ top: 0, behavior: "instant" });
@@ -634,16 +688,17 @@ export function MealComposer({
                       type="search"
                       role="combobox"
                       aria-autocomplete="list"
+                      aria-haspopup="grid"
                       aria-expanded={sourceTab === "recent" && suggestions.length > 0}
                       aria-controls="food-search-results"
                       aria-activedescendant={activeSuggestion >= 0 ? `food-search-results-${activeSuggestion}` : undefined}
                       value={query}
-                      onChange={(e) => { setQuery(e.target.value); setActiveSuggestion(-1); }}
+                      onChange={(e) => changeQuery(e.target.value)}
                       onKeyDown={(event) => suggestionKeys(event, suggestions)}
                       autoComplete="off"
                       autoCorrect="off"
                       spellCheck={false}
-                      placeholder={sourceTab === "recent" ? "Food or brand, e.g. eggs, Huel, Alpro…" : "Filter saved recipes…"}
+                      placeholder={sourceTab === "recent" ? "Food, brand or barcode" : "Filter saved recipes…"}
                       enterKeyHint="search"
                     />
                     {query && (
@@ -651,16 +706,16 @@ export function MealComposer({
                         type="button"
                         className="search-clear-btn"
                         aria-label="Clear search"
-                        onClick={() => { setQuery(""); setActiveSuggestion(-1); }}
+                        onClick={() => changeQuery("")}
                       >
                         <X size={15} />
                       </button>
                     )}
                   </div>
-                  {sourceTab === "recent" && (
+                  {sourceTab === "recent" && !keyboardOpen && (
                     <div className="food-filter-row" role="group" aria-label="Food filters">
-                      {([["all", "All"], ["favourites", "Favourites"], ["mine", "My foods"], ["drinks", "Drinks"]] as const).map(([key, label]) => (
-                        <button type="button" key={key} aria-pressed={filter === key} onClick={() => setFilter(key)}>{label}</button>
+                      {([["recent", "Recent"], ["favourites", "Favourites"], ["frequent", "Frequent"], ["mine", "My Foods"], ["recipes", "Recipes"], ["all", "Search All"]] as const).map(([key, label]) => (
+                        <button type="button" key={key} aria-pressed={filter === key} onClick={() => { setFilter(key); setPicking(null); setActiveSuggestion(-1); }}>{label}</button>
                       ))}
                     </div>
                   )}
@@ -669,23 +724,47 @@ export function MealComposer({
 
               {sourceTab === "recent" && (
                 <section className="food-search-panel" aria-label="Find food">
-                  {!keyboardOpen && (
-                    <p className="search-hint">
-                      Your foods, {library?.catalogueCount?.toLocaleString("en-GB") ?? "2,887"} UK reference foods and branded products
-                    </p>
+                  {picking?.choice.food && (
+                    <section ref={picker} className="food-portion-picker" aria-label="Choose a portion">
+                      <div className="split-row">
+                        <strong>{picking.choice.name}</strong>
+                        <button type="button" className="secondary compact" aria-label="Close portion picker" onClick={() => setPicking(null)}><X size={16} /></button>
+                      </div>
+                      <div className="input-grid">
+                        <label>Portion measure<select aria-label="Portion measure" value={picking.portionId} onChange={(event) => {
+                          const portion = picking.choice.food!.portions.find((p) => p.id === event.target.value)!;
+                          setPicking({ ...picking, portionId: portion.id, amount: String(portion.defaultAmount) });
+                        }}>{picking.choice.food.portions.map((portion) => <option key={portion.id} value={portion.id}>{portion.label}</option>)}</select></label>
+                        <label>Portion amount<input aria-label="Portion amount" inputMode="decimal" value={picking.amount} onChange={(event) => setPicking({ ...picking, amount: event.target.value })} /></label>
+                      </div>
+                      {picking.choice.history && picking.choice.history.recentPortions.length > 0 && <div className="food-previous-portions" aria-label="Previously logged portions">
+                        {picking.choice.history.recentPortions.filter((item) => item.amount && picking.choice.food!.portions.some((portion) => portion.id === (item.portionId ?? item.unit)))
+                          .map((item) => <button className="secondary compact" type="button" key={`${item.portionId ?? item.unit}:${item.amount}`}
+                            onClick={() => setPicking({ ...picking, portionId: item.portionId ?? item.unit, amount: String(item.amount) })}>{item.amount} {UNIT_LABELS[item.unit]}</button>)}
+                      </div>}
+                      {picking.choice.food.details?.basisNote && <p className="search-hint">{picking.choice.food.details.basisNote}</p>}
+                      <p className="food-portion-totals" aria-live="polite">
+                        {selectedPortion?.calories ?? "—"} kcal · {selectedPortion?.proteinG ?? "—"} g protein · {selectedPortion?.carbsG ?? "—"} g carbs · {selectedPortion?.fatG ?? "—"} g fat
+                      </p>
+                      <button type="button" disabled={!selectedPortion || working} onClick={() => {
+                        if (!selectedPortion) return;
+                        chooseFood({ ...picking.choice, items: [{ ...selectedPortion, savedFoodId: picking.choice.savedFoodId ?? null }] }, true);
+                      }}>Add to meal</button>
+                    </section>
                   )}
                   {suggestionList(suggestions, "food-search-results")}
-                  <p className="search-hint search-status" role="status">
-                    {failed ? "Your food library is unavailable. Please try again." : searching ? "Searching your foods and the UK catalogue…" : productSearching ? "Searching branded products…" : `${suggestions.length} suggestions`}
-                  </p>
+                  {(failed || searching || productSearching) && <p className="search-hint search-status" role="status">
+                    {failed ? "Food search is unavailable." : searching ? "Searching your foods…" : "Checking branded products…"}
+                  </p>}
+                  {failed && <button type="button" className="secondary compact" onClick={refresh}>Retry search</button>}
                   {providerMessage && <p className="search-hint">{providerMessage}</p>}
-                  {!keyboardOpen && query.trim().length >= 3 && (
-                    <p className="search-hint">
-                      Branded data from <a href="https://world.openfoodfacts.org" target="_blank" rel="noreferrer">Open Food Facts</a>. Check against your packet label.
-                    </p>
-                  )}
-                  {suggestions.length === 0 && !searching && (
-                    <p className="search-hint">No matches yet. You can create a custom food or enter nutrition manually.</p>
+                  {nextCursor && !productSearching && <button type="button" className="secondary" disabled={loadingMore} onClick={() => void loadMore()}>{loadingMore ? "Loading…" : "Show more foods"}</button>}
+                  {pageError && <p role="status" className="search-hint">{pageError}</p>}
+                  {!keyboardOpen && suggestions.some((choice) => choice.food?.source === "Open Food Facts" || choice.food?.details?.imageUrl) ? <p className="search-hint">
+                    Product data and images by <a href="https://world.openfoodfacts.org" target="_blank" rel="noreferrer">Open Food Facts contributors</a>. <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noreferrer">Image licence</a>.
+                  </p> : null}
+                  {suggestions.length === 0 && !searching && !productSearching && !failed && (
+                    <p className="search-hint">{query.trim() ? "No matching foods." : filter === "favourites" ? "Star a food to find it here." : "No foods in this view yet."}</p>
                   )}
                   <div className="search-fallback-actions">
                     <button type="button" className="secondary" onClick={() => { setEditingCustom(undefined); setCreatingFood(true); }}>
@@ -1100,6 +1179,13 @@ export function MealComposer({
           )}
         </div>
 
+        {!creatingFood && sourceTab === "recent" && draftCount > 0 && !keyboardOpen && (
+          <div className="modal-footer food-review-footer">
+            <button type="button" onClick={() => { setPicking(null); setQuery(""); setSourceTab("manual"); modalBody.current?.scrollTo({ top: 0, behavior: "instant" }); }}>
+              Review meal ({draftCount})
+            </button>
+          </div>
+        )}
         {!creatingFood && sourceTab === "manual" && !keyboardOpen && (
           <div className="modal-footer">
             <div className="button-row meal-save-actions">
