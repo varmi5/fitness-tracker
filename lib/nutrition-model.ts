@@ -181,6 +181,20 @@ export const foodMeasureInput = z.object({
   baseAmount: z.number().finite().positive().max(100000), defaultAmount: z.number().finite().positive().max(20000).default(1),
   estimated: z.boolean().default(false),
 });
+export const usualFoodPortionInput = z.object({ portionId: z.string().min(1).max(64), amount: z.number().finite().positive().max(20000) });
+export const foodDetailsInput = z.object({
+  aliases: z.array(z.string().trim().min(1).max(100)).max(30).optional(),
+  variant: z.string().trim().max(100).optional(),
+  preparation: z.enum(["raw", "frozen", "dry", "cooked", "prepared"]).optional(),
+  basisNote: z.string().trim().max(240).optional(),
+  provenance: z.enum(["packet_label", "reference", "community", "diary", "custom"]).optional(),
+  imageUrl: z.url().max(600).refine((value) => new URL(value).origin === "https://images.openfoodfacts.org").optional(),
+  usualPortion: usualFoodPortionInput.optional(),
+  ukMarket: z.boolean().optional(),
+  retailers: z.array(z.string().trim().min(1).max(60)).max(12).optional(),
+});
+export type FoodDetails = z.infer<typeof foodDetailsInput>;
+
 export const foodSnapshotInput = z.object({
   id: z.string().max(160), name: z.string().trim().min(1).max(160), brand: z.string().max(120).default(""),
   foodType: z.enum(["food", "drink"]).default("food"), source: z.string().max(80),
@@ -189,6 +203,8 @@ export const foodSnapshotInput = z.object({
   calories: optionalNonNegative, proteinG: optionalNonNegative, carbsG: optionalNonNegative, fatG: optionalNonNegative, fibreG: optionalNonNegative,
   portions: z.array(foodMeasureInput).min(1).max(30), defaultPortionId: z.string().max(64),
   qualityMeta: foodQualityMetaInput,
+  barcode: z.string().regex(/^\d{8,14}$/).nullable().optional(),
+  details: foodDetailsInput.optional(),
 });
 
 export const mealItemInput = z.object({
@@ -439,6 +455,7 @@ export const templateInput = z.object({
   portionsJson: z.array(foodMeasureInput).max(30).default([]), defaultPortionId: z.string().max(64).nullable().optional(),
   sourceName: z.string().max(80).default("Custom"), sourceId: z.string().max(160).nullable().optional(),
   sourceUrl: z.url().max(600).nullable().optional(),
+  details: foodDetailsInput.optional(),
 });
 
 export interface NutrientSummary {

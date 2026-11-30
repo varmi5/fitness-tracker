@@ -45,6 +45,24 @@ for every user. Never use another person's records or chat memory as the health 
    chat host provides them; do not claim this server supplies a checkbox widget. Do not
    interrogate the user every time they repeat a familiar breakfast.
 
+## Recall and favourites
+
+- Search `search_saved_foods` or `search_foods` for saved, favourite and previously
+  logged products before estimating. Search all dates for a remembered brand or choose
+  a 7, 30, 90 or 365 day history window when asked.
+- Prefer verified packet values. Keep raw, dry, frozen, cooked and prepared weights
+  separate. Preserve the per-100 g, per-100 ml or per-serving basis and leave unknown
+  nutrients null. Use the usual or previously logged portion when reasonable and state
+  the assumption. Ask the user to pick if several brands or variants could match.
+- Use `list_favourite_foods` to retrieve a user's favourites. After an explicit request,
+  use `add_favourite_food` with the chosen saved, catalogue, barcode, or diary item
+  ID, or a food definition with portion and nutrition basis. Pass `confirmation: ADD`.
+- Use `remove_favourite_food` with `confirmation: REMOVE` to unstar a food. Use
+  `update_saved_food` with `confirmation: UPDATE` for explicitly approved edits.
+  Changing a saved food applies to future meals. Keep the historical diary as recorded.
+- Use `save_food_alias` with `confirmation: SAVE` when the user confirms a name for a
+  particular saved food. A search, alias, or favourite action never logs a meal.
+
 ## Write only the intended meal
 
 - An estimate or uploaded photo alone is not a request to save. Log when explicitly asked.

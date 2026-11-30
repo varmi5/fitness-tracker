@@ -26,7 +26,7 @@ export function calculateFoodPortion(food: FoodDefinition, portionId: string, qu
     name: food.brand && !food.name.toLowerCase().includes(food.brand.toLowerCase()) ? `${food.brand} ${food.name}`.slice(0, 160) : food.name,
     amount: quantity, unit: measure.unit, calories: scale(food.calories), proteinG: scale(food.proteinG), carbsG: scale(food.carbsG),
     fatG: scale(food.fatG), fibreG: scale(food.fibreG),
-    estimationMethod: food.source === "Saved recipe" ? "recipe" : measure.estimated ? "standard_portion" : food.source === "Open Food Facts" ? "pack_label" : measure.unit === "g" || measure.unit === "kg" || measure.unit === "oz" ? "weighed" : "measured",
+    estimationMethod: food.source === "Saved recipe" ? "recipe" : measure.estimated ? "standard_portion" : food.details?.provenance === "packet_label" ? "pack_label" : food.source === "Open Food Facts" ? "standard_portion" : measure.unit === "g" || measure.unit === "kg" || measure.unit === "oz" ? "weighed" : "measured",
     portionId, portionLabel: measure.label,
     gramWeight: food.basisUnit === "g" ? grams : grams ? base / grams : null,
     millilitreVolume: food.basisUnit === "ml" ? ml : ml ? base / ml : null,
@@ -38,5 +38,5 @@ export function foodToSavedInput(food: FoodDefinition, favourite: boolean) {
   return { kind: "food" as const, name: food.name, brand: food.brand, defaultAmount: food.basisAmount, defaultUnit: food.basisUnit,
     foodType: food.foodType, calories: food.calories, proteinG: food.proteinG, carbsG: food.carbsG, fatG: food.fatG, fibreG: food.fibreG,
     portionsJson: food.portions, defaultPortionId: food.defaultPortionId, sourceName: food.source, sourceId: food.id, sourceUrl: food.sourceUrl,
-    isFavourite: favourite };
+    barcode: food.barcode, details: food.details, isFavourite: favourite };
 }

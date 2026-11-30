@@ -3,11 +3,11 @@ import { and, eq, gt, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { AuthDatabase } from "./auth";
 import { foodProviderCache, foodProviderRate } from "./schema";
-import { foodSnapshotInput } from "./nutrition-model";
+import { foodDetailsInput, foodSnapshotInput } from "./nutrition-model";
 import { standardMeasures, type FoodDefinition } from "./food-catalogue-model";
 
 const agent = `FitnessTrackr/1.2 (+${process.env.BETTER_AUTH_URL?.trim() || "https://github.com/varmi5/fitness-tracker"})`;
-const fields = "code,product_name,product_name_en,generic_name,brands,quantity,serving_size,serving_quantity,serving_quantity_unit,nutriments,nutrition_data_per,categories_tags,nutriscore_score,nutriscore_grade,nova_group,ingredients_text_en,ingredients_text";
+const fields = "code,product_name,product_name_en,generic_name,brands,quantity,serving_size,serving_quantity,serving_quantity_unit,nutriments,nutrition_data_per,image_front_thumb_url,stores,countries_tags,categories_tags,nutriscore_score,nutriscore_grade,nova_group,ingredients_text_en,ingredients_text";
 const inflight = new Map<string, Promise<FoodDefinition[]>>();
 export class FoodProviderError extends Error { constructor(message: string, public status = 502) { super(message); } }
 const value = (v: unknown) => { const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN; return Number.isFinite(n) && n >= 0 && n <= 50000 ? n : null; };
@@ -26,7 +26,9 @@ export function parseBrandedFood(raw: unknown): FoodDefinition | null {
   const servingText = /([\d.]+)\s*(ml|g)\b/i.exec(serving);
   const servingQuantity = value(p.serving_quantity) ?? (servingText ? value(servingText[1]) : null);
   const servingUnit = String(p.serving_quantity_unit ?? servingText?.[2] ?? "").toLowerCase();
-  const liquid = servingUnit === "ml" || /\d\s*(?:ml|cl|l)\b/i.test(quantity) || p.nutrition_data_per === "100ml";
+  const packIsSolid = /\d\s*(?:g|kg)\b/i.test(quantity);
+  const packIsLiquid = /\d\s*(?:ml|cl|l)\b/i.test(quantity);
+  const liquid = p.nutrition_data_per === "100ml" || packIsLiquid || (!packIsSolid && servingUnit === "ml");
   const unit = liquid ? "ml" : "g";
   const nutrient = (key: string) => {
     const direct = value(n[`${key}_100g`]);
@@ -61,7 +63,14 @@ export function parseBrandedFood(raw: unknown): FoodDefinition | null {
   const novaGroup = novaRaw === 1 || novaRaw === 2 || novaRaw === 3 || novaRaw === 4 ? (novaRaw as 1 | 2 | 3 | 4) : null;
   const categoriesTags = Array.isArray(p.categories_tags) ? p.categories_tags.filter((t): t is string => typeof t === "string").slice(0, 12).map((t) => t.slice(0, 80)) : undefined;
   const ingRaw = [p.ingredients_text_en, p.ingredients_text].find((v) => typeof v === "string" && v.trim()) as string | undefined;
-  return foodSnapshotInput.parse({ id: `off:${code}`, name: name.trim().slice(0, 160), brand, source: "Open Food Facts",
+  const image = foodDetailsInput.shape.imageUrl.safeParse(p.image_front_thumb_url);
+  const ukMarket = Array.isArray(p.countries_tags) && p.countries_tags.includes("en:united-kingdom");
+  const retailers = typeof p.stores === "string" ? p.stores.split(",").map((value) => value.trim().slice(0, 60)).filter(Boolean).slice(0, 12) : [];
+  if (/\bmaribel\b/i.test(brand) && !retailers.some((value) => value.toLowerCase() === "lidl") && retailers.length < 12) retailers.push("Lidl");
+  const preparation = /\bfrozen\b/i.test(name) ? "frozen" : /\b(?:powder|powdered|dry mix)\b/i.test(name) ? "dry" : undefined;
+  return foodSnapshotInput.parse({ barcode: code, details: { provenance: "community", ukMarket, retailers,
+    ...(preparation ? { preparation } : {}),
+    ...(image.success && image.data ? { imageUrl: image.data } : {}) }, id: `off:${code}`, name: name.trim().slice(0, 160), brand, source: "Open Food Facts",
     sourceUrl: `https://world.openfoodfacts.org/product/${code}`, foodType: liquid ? "drink" : "food", basisAmount: 100, basisUnit: unit,
     calories, proteinG: nutrient("proteins"), carbsG: nutrient("carbohydrates"), fatG: nutrient("fat"), fibreG: nutrient("fiber"), portions, defaultPortionId,
     qualityMeta: {
@@ -98,15 +107,15 @@ async function store(db: AuthDatabase, key: string, foods: FoodDefinition[]) {
   await db.delete(foodProviderCache).where(lt(foodProviderCache.expiresAt, new Date()));
 }
 export async function searchBrandedFoods(db: AuthDatabase, userId: string, raw: string) {
-  const query = raw.normalize("NFKC").replace(/[^\p{L}\p{N} .'-]/gu, " ").trim().replace(/\s+/g, " ").slice(0, 100);
+  const query = raw.replace(/\bdip\s+(?:(?:and|n)\s+|&\s*)crunch\b/i, "Dip Crunch").replace(/\blidl (?=peanut butter)/i, "Maribel ").replace(/^on (?=hot |protein |whey )/i, "Optimum Nutrition ").replace(/\bhot choc\b/i, "hot chocolate").normalize("NFKC").replace(/[^\p{L}\p{N} .'-]/gu, " ").trim().replace(/\s+/g, " ").slice(0, 100);
   if (query.length < 3) return [];
   const key = "off:search:" + createHash("sha256").update(query.toLowerCase()).digest("hex");
   const existing = await cached(db, key);
   if (existing) return existing;
-  if (!await quota(db, `search-user:${userId}`, 30)) throw new FoodProviderError("Product search is paused briefly. Your foods and UK catalogue still work.", 429);
+  if (!await quota(db, `search-user:${userId}`, 8)) throw new FoodProviderError("Product search is paused briefly. Your foods and UK catalogue still work.", 429);
   if (inflight.has(key)) return inflight.get(key)!;
   const request = (async () => {
-    if (!await quota(db, "search-global", 60)) throw new FoodProviderError("Product search is busy. Try again shortly.", 429);
+    if (!await quota(db, "search-global", 10)) throw new FoodProviderError("Product search is busy. Try again shortly.", 429);
     // Dedicated Search-a-licious full-text API, not the rate-limited legacy product-search endpoint.
     const url = new URL("https://search.openfoodfacts.org/search");
     url.search = new URLSearchParams({ q: query, page_size: "20", fields, langs: "en" }).toString();

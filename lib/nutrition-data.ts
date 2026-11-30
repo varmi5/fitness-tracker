@@ -76,23 +76,17 @@ import {
   isSourceVisible,
   rankSources,
 } from "./source-priority";
-import { foodMatchScore } from "./search-match";
-import { catalogueById, searchCatalogue, catalogueCount } from "./food-catalogue";
 import { calculateFoodPortion, type FoodDefinition } from "./food-catalogue-model";
 import type { MealItemInput } from "./nutrition-model";
-import { searchUkStaples } from "./uk-foods";
 import { diaryMealContainsAlcohol } from "./alcohol-diary";
+import { discoverFoods } from "./food-discovery";
+import { NutritionError } from "./nutrition-error";
+import { savedFoodLibrary } from "./saved-foods";
 
 export { preferencesInput, targetInput };
 export type { RecoveryRecord, SleepRecord, TrackingMode, WorkoutRecord };
 
-export class NutritionError extends Error {
-  status: number;
-  constructor(message: string, status = 400) {
-    super(message);
-    this.status = status;
-  }
-}
+export { NutritionError };
 
 export interface MealItemRecord {
   id: string;
@@ -1245,6 +1239,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
 
   async function saveTemplate(rawInput: z.input<typeof templateInput>) {
     const input = templateInput.parse(rawInput);
+    const { aliases: _aliases, ...details } = input.details ?? {};
     const digest = input.sourceId ? createHash("sha256").update(`${userId}|${input.sourceName}|${input.sourceId}`).digest("hex") : null;
     const stable = digest ? `${digest.slice(0, 8)}-${digest.slice(8, 12)}-4${digest.slice(13, 16)}-a${digest.slice(17, 20)}-${digest.slice(20, 32)}` : null;
     const id = input.id && /^[0-9a-f-]{36}$/i.test(input.id) ? input.id : stable ?? randomUUID();
@@ -1272,8 +1267,10 @@ export function nutritionData(db: AuthDatabase, userId: string) {
       itemsJson: input.itemsJson ?? null,
       isFavourite: input.isFavourite ?? false, foodType: input.foodType, portionsJson: input.portionsJson,
       defaultPortionId: input.defaultPortionId ?? null, sourceName: input.sourceName, sourceId: input.sourceId ?? null, sourceUrl: input.sourceUrl ?? null,
+      details,
     }).onConflictDoUpdate({
       target: savedFood.id,
+      setWhere: eq(savedFood.userId, userId),
       set: {
         kind: input.kind,
         name: input.name,
@@ -1292,8 +1289,11 @@ export function nutritionData(db: AuthDatabase, userId: string) {
         itemsJson: input.itemsJson ?? null,
         isFavourite: input.isFavourite ?? savedFood.isFavourite, foodType: input.foodType, portionsJson: input.portionsJson,
         defaultPortionId: input.defaultPortionId ?? null, sourceName: input.sourceName, sourceId: input.sourceId ?? null, sourceUrl: input.sourceUrl ?? null,
+        details: sql`${savedFood.details} || ${JSON.stringify(details)}::jsonb`,
+        updatedAt: new Date(),
       },
     }).returning();
+    if (!row) throw new NutritionError("Saved food not found.", 404);
     return row;
   }
 
@@ -1305,80 +1305,11 @@ export function nutritionData(db: AuthDatabase, userId: string) {
     return { removed: true };
   }
 
-  async function library(query = "", limit = 12) {
-    const clean = query.trim().toLowerCase();
-    const savedRows = await db.select().from(savedFood)
-      .where(eq(savedFood.userId, userId))
-      .orderBy(desc(savedFood.isFavourite), desc(savedFood.useCount), desc(savedFood.createdAt))
-      .limit(1000);
-
-    const matchingSaved = savedRows
-      .filter((row) => Number.isFinite(foodMatchScore(`${row.name} ${row.brand} ${row.ingredients}`, clean)))
-      .slice(0, limit);
-
-    const recentRows = await db.select({ item: mealItem })
-      .from(mealItem)
-      .innerJoin(meal, eq(meal.id, mealItem.mealId))
-      .where(eq(mealItem.userId, userId))
-      .orderBy(desc(meal.consumedAt))
-      .limit(200);
-    const recentItems = recentRows.map((r) => r.item);
-
-    const freqMap = new Map<string, {
-      name: string;
-      count: number;
-      amount: number | null;
-      unit: FoodUnit;
-      calories: number | null;
-      proteinG: number | null;
-      carbsG: number | null;
-      fatG: number | null;
-      fibreG: number | null;
-      estimationMethod: EstimationMethod;
-      portionLabel: string | null; portionId: string | null; gramWeight: number | null; millilitreVolume: number | null;
-      foodSnapshot: FoodDefinition | null;
-    }>();
-
-    for (const item of recentItems) {
-      const key = item.name.trim().toLowerCase();
-      if (!Number.isFinite(foodMatchScore(key, clean))) continue;
-      const prev = freqMap.get(key);
-      if (prev) {
-        prev.count += 1;
-      } else {
-        freqMap.set(key, {
-          name: item.name,
-          count: 1,
-          amount: item.amount,
-          unit: item.unit as FoodUnit,
-          calories: item.calories,
-          proteinG: item.proteinG,
-          carbsG: item.carbsG,
-          fatG: item.fatG,
-          fibreG: item.fibreG,
-          estimationMethod: item.estimationMethod as EstimationMethod,
-          portionLabel: item.portionLabel, portionId: item.portionId, gramWeight: item.gramWeight, millilitreVolume: item.millilitreVolume,
-          foodSnapshot: item.foodSnapshot as FoodDefinition | null,
-        });
-      }
-    }
-
-    const frequent = [...freqMap.values()]
-      .sort((a, b) => b.count - a.count)
-      .slice(0, limit);
-
-    const ukStaples = searchUkStaples(query, limit);
-
-    const popular = ["cofid:12-940", "cofid:11-980", "cofid:12-313", "cofid:17-833", "cofid:17-169", "cofid:17-175", "cofid:17-377"];
-    const catalogue = clean ? searchCatalogue(query, limit) : popular.map(catalogueById).filter((f): f is FoodDefinition => f != null);
-    return { saved: matchingSaved, frequent, ukStaples, catalogue, catalogueCount };
+  function library(query = "", limit = 12) {
+    return discoverFoods(db, userId, query, { limit });
   }
 
-  async function favourite(id: string, isFavourite: boolean) {
-    const [row] = await db.update(savedFood).set({ isFavourite }).where(and(eq(savedFood.id, id), eq(savedFood.userId, userId))).returning();
-    if (!row) throw new NutritionError("Food not found.", 404);
-    return row;
-  }
+  const favourite = savedFoodLibrary(db, userId).setFavourite;
 
   async function recentAudit(limit = 20) {
     const rows = await db.select().from(mcpAudit)
@@ -1846,6 +1777,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
       SELECT json_build_object(
         'meals', (SELECT json_build_object('n', count(*)::int, 'm', max(updated_at)::text) FROM meal WHERE user_id = ${userId}),
         'items', (SELECT count(*)::int FROM meal_item WHERE user_id = ${userId}),
+        'savedFoods', (SELECT json_build_object('n', count(*)::int, 'm', max(updated_at)::text) FROM saved_food WHERE user_id = ${userId}),
         'targets', (SELECT json_build_object('n', count(*)::int, 'cal', coalesce(sum(calories), 0)::text, 'pro', coalesce(sum(protein_g), 0)::text, 'fib', coalesce(sum(fibre_g), 0)::text, 'm', max(created_at)::text) FROM calorie_target WHERE user_id = ${userId}),
         'prefs', (SELECT json_build_object('tz', timezone, 'tm', tracking_mode, 'src', preferred_energy_source, 'g', google_two_way_sync, 'sr', sleep_rollover_enabled, 'bm', bulk_mode) FROM nutrition_preference WHERE user_id = ${userId} LIMIT 1),
         'energy', (SELECT json_build_object('n', count(*)::int, 'm', max(synced_at)::text) FROM daily_energy WHERE user_id = ${userId}),

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { createCipheriv, randomBytes } from "node:crypto";
+import { createCipheriv, randomBytes, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { cp, mkdir } from "node:fs/promises";
 import { once } from "node:events";
@@ -42,6 +42,11 @@ try {
   });
   assert.equal(owner.status, 200);
   const ownerId = (await owner.json()).user.id;
+  for (const [name, brand, isFavourite] of [["Ready Baked Jacket Potatoes", "McCain", true], ["Jacket Potatoes", "Iceland", false]]) {
+    await db.query("INSERT INTO saved_food(id,user_id,name,brand,calories,protein_g,is_favourite,source_name,details) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb)",
+      [randomUUID(), ownerId, name, brand, 90, 2.7, isFavourite, "Synthetic packet label",
+        JSON.stringify({ preparation: "frozen", provenance: "packet_label" })]);
+  }
   const iv = randomBytes(12), cipher = createCipheriv("aes-256-gcm", integrationKey, iv);
   cipher.setAAD(Buffer.from(ownerId));
   const encrypted = Buffer.concat([cipher.update(JSON.stringify({ accessToken: "synthetic", refreshToken: "synthetic", expiresAt: Date.now() + 3600000, scopes: ["https://www.googleapis.com/auth/googlehealth.nutrition.writeonly"] })), cipher.final()]);
@@ -66,7 +71,7 @@ try {
     const context = await browser.newContext({ ...contextDevice, serviceWorkers: "block", reducedMotion: "reduce" });
     assert.ok((await context.request.post(`${origin}/api/auth/sign-in/email`, { headers: { Origin: origin }, data: { email, password } })).ok());
     const page = await context.newPage();
-    await page.route(/\/api\/foods\?.*products=1/, (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ products: [], providerMessage: null }) }));
+    await page.route(/\/api\/foods\?.*products=1/, (route) => route.fulfill({ status: 503 }));
     const requestedDiaryDays = [];
     const loadedStrainDays = new Set();
     page.on("request", (request) => {
@@ -147,8 +152,22 @@ try {
     const modal = page.getByRole("dialog");
     await modal.waitFor();
     const search = modal.getByRole("combobox", { name: "Find a food" });
+    await page.route(/\/api\/foods\?q=sea\+bream&/, async (route) => {
+      const response = await route.fetch();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await route.fulfill({ response }).catch(() => {});
+    });
+    const oldRequest = page.waitForRequest((request) => new URL(request.url()).searchParams.get("q") === "sea bream");
+    await search.fill("sea bream");
+    await oldRequest;
     await search.fill("Ehgs");
-    await modal.getByRole("option").filter({ hasText: "whole, boiled" }).waitFor();
+    await modal.locator(".food-suggestion").filter({ hasText: "whole, boiled" }).waitFor();
+    assert.equal(await modal.locator(".food-suggestion").filter({ hasText: /sea bream/i }).count(), 0);
+    const eggRow = modal.locator(".food-result-row").filter({ hasText: "whole, boiled" }).first();
+    if (await eggRow.locator(".food-result-star").getAttribute("aria-pressed") !== "true") {
+      await eggRow.locator(".food-result-star").click();
+    }
+    await eggRow.locator('.food-result-star[aria-pressed="true"]').waitFor();
     assert.ok(await search.evaluate((input) => parseFloat(getComputedStyle(input).fontSize) >= 16));
     assert.equal(await page.evaluate(() => window.visualViewport.scale), 1);
     const bounds = await modal.boundingBox();
@@ -158,9 +177,13 @@ try {
       await mkdir(screenshotDir, { recursive: true });
       await page.screenshot({ path: `${screenshotDir}/${name}-search.png` });
     }
-    await modal.getByRole("option").filter({ hasText: "whole, boiled" }).click();
+    await modal.locator(".food-suggestion").filter({ hasText: "whole, boiled" }).click();
     await modal.getByLabel("Portion measure", { exact: true }).selectOption("g");
     await modal.getByLabel("Portion amount", { exact: true }).fill("200");
+    await modal.getByText(/^286 kcal ·/).waitFor();
+    if (screenshotDir) await page.screenshot({ path: `${screenshotDir}/${name}-portion.png` });
+    await modal.getByRole("button", { name: "Add to meal", exact: true }).click();
+    await modal.getByRole("button", { name: "Review meal (1)", exact: true }).click();
     assert.equal(await modal.getByLabel("Calories", { exact: false }).inputValue(), "286");
     await modal.getByLabel("Meal name", { exact: true }).fill(`${name} review meal`);
     let rejectSave = true;
@@ -191,7 +214,7 @@ try {
     await page.locator(".meal-card").filter({ hasText: `${name} review meal` }).waitFor();
     await page.getByRole("button", { name: "Edit", exact: true }).last().click();
     await modal.getByLabel("Food name", { exact: true }).fill("oats");
-    await modal.getByRole("option").filter({ hasText: "Porridge oats, unfortified" }).first().click();
+    await modal.locator(".food-suggestion").filter({ hasText: "Porridge oats, unfortified" }).first().click();
     assert.equal(await modal.getByLabel("Calories", { exact: false }).inputValue(), "381");
     await modal.getByRole("button", { name: "Close composer" }).click();
     assert.equal(await page.evaluate(() => document.body.style.overflow), "");
@@ -203,11 +226,13 @@ try {
       await page.setViewportSize({ width: 390, height: 430 });
       await search.click();
       await search.fill("Eggs");
-      await modal.getByRole("option").filter({ hasText: "whole, boiled" }).waitFor();
-      const firstOptionBox = await modal.getByRole("option").filter({ hasText: "whole, boiled" }).first().boundingBox();
+      await modal.locator(".food-suggestion").filter({ hasText: "whole, boiled" }).waitFor();
+      const firstOptionBox = await modal.locator(".food-suggestion").first().boundingBox();
       assert.ok(firstOptionBox && firstOptionBox.y + firstOptionBox.height <= 430 + 24, "Food suggestions should stay visible above mobile keyboard");
       if (screenshotDir) await page.screenshot({ path: `${screenshotDir}/${name}-keyboard-search.png` });
-      await modal.getByRole("option").filter({ hasText: "whole, boiled" }).first().click();
+      await modal.locator(".food-suggestion").filter({ hasText: "whole, boiled" }).first().click();
+      await modal.getByRole("button", { name: "Add to meal", exact: true }).click();
+      await modal.getByRole("group", { name: "Food source" }).getByRole("button", { name: "Meal (1)", exact: true }).click();
       const calInput = modal.getByLabel("Calories", { exact: false });
       await calInput.click();
       await page.waitForTimeout(180);
@@ -222,6 +247,26 @@ try {
       await modal.getByRole("button", { name: "Save meal & reusable template", exact: true }).waitFor();
       await modal.getByRole("button", { name: "Close composer" }).click();
     }
+
+    await fab.click();
+    await page.getByRole("button", { name: "Search food", exact: true }).click();
+    await modal.waitFor();
+    await search.fill("jacket potato");
+    const potatoes = modal.locator(".food-suggestion");
+    await potatoes.filter({ hasText: "McCain" }).first().waitFor();
+    await potatoes.filter({ hasText: "Iceland" }).first().waitFor();
+    if (screenshotDir) await page.screenshot({ path: `${screenshotDir}/${name}-branded-results.png` });
+    await potatoes.filter({ hasText: "Iceland" }).first().click();
+    const portion = modal.getByRole("region", { name: "Choose a portion" });
+    await portion.getByRole("button", { name: "Add to meal", exact: true }).waitFor();
+    if (screenshotDir) await page.screenshot({ path: `${screenshotDir}/${name}-branded-portion.png` });
+    await portion.getByRole("button", { name: "Add to meal", exact: true }).click();
+    assert.equal(await search.inputValue(), "jacket potato");
+    await potatoes.filter({ hasText: "McCain" }).first().click();
+    await portion.getByRole("button", { name: "Add to meal", exact: true }).click();
+    await modal.getByRole("button", { name: "Review meal (2)", exact: true }).click();
+    assert.equal(await modal.getByLabel("Food name", { exact: true }).count(), 2);
+    await modal.getByRole("button", { name: "Close composer" }).click();
 
     for (const tab of ["Today", "Training", "Nutrition", "Body"]) {
       await page.getByRole("navigation").getByRole("button", { name: tab, exact: true }).click();

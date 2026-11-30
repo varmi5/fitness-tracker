@@ -147,6 +147,10 @@ test("MCP server enforces read vs write scopes and executes meal + energy tools 
   assert.ok(readTools.includes("get_fitness_summary"));
   assert.equal(readTools.includes("log_meal"), false);
   assert.equal(readTools.includes("delete_meal"), false);
+  assert.ok(readTools.includes("list_favourite_foods"));
+  for (const tool of ["add_favourite_food", "remove_favourite_food", "update_saved_food", "save_food_alias"]) {
+    assert.equal(readTools.includes(tool), false);
+  }
   await Promise.all([readClient.close(), readServer.close()]);
 
   // Read+write client can log, retrieve, append, and delete with confirmation
@@ -157,7 +161,7 @@ test("MCP server enforces read vs write scopes and executes meal + energy tools 
 
   const rwListed = (await rwClient.listTools()).tools;
   const rwTools = rwListed.map((t) => t.name);
-  assert.equal(rwTools.length, 14);
+  assert.equal(rwTools.length, 19);
   assert.equal(rwTools.includes("set_nutrition_targets"), false);
   assert.equal(rwTools.includes("set_logging_reminders"), false);
   assert.equal(rwListed.find((t) => t.name === "update_meal")?.annotations?.destructiveHint, true);
