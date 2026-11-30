@@ -43,14 +43,27 @@ export function isValidTimezone(tz: string): boolean {
   }
 }
 
+const localDayFormatters = new Map<string, Intl.DateTimeFormat>();
+const maxLocalDayFormatters = 64;
+
 export function localDay(isoOrDate: string | Date, timezone = DEFAULT_TIMEZONE): string {
+  let formatter = localDayFormatters.get(timezone);
+  if (!formatter) {
+    // Wearable syncs can format tens of thousands of samples in the same timezone.
+    formatter = new Intl.DateTimeFormat("en-CA", {
+      timeZone: timezone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+    if (localDayFormatters.size >= maxLocalDayFormatters) {
+      const oldest = localDayFormatters.keys().next();
+      if (!oldest.done) localDayFormatters.delete(oldest.value);
+    }
+    localDayFormatters.set(timezone, formatter);
+  }
   const date = isoOrDate instanceof Date ? isoOrDate : new Date(isoOrDate);
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: timezone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(date);
+  return formatter.format(date);
 }
 
 export function localTime(isoOrDate: string | Date, timezone = DEFAULT_TIMEZONE): string {
