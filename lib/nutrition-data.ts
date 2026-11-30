@@ -81,6 +81,7 @@ import { catalogueById, searchCatalogue, catalogueCount } from "./food-catalogue
 import { calculateFoodPortion, type FoodDefinition } from "./food-catalogue-model";
 import type { MealItemInput } from "./nutrition-model";
 import { searchUkStaples } from "./uk-foods";
+import { diaryMealContainsAlcohol } from "./alcohol-diary";
 
 export { preferencesInput, targetInput };
 export type { RecoveryRecord, SleepRecord, TrackingMode, WorkoutRecord };
@@ -858,6 +859,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
     return {
       deduplicated: mealId.deduplicated,
       meal: savedMeal,
+      alcoholLogged: diaryMealContainsAlcohol(savedMeal),
       dailyTotals: dayView.totals,
       dailyCalorieTarget: dayView.target,
       remainingCalorieAllowance: dayView.remaining,
@@ -970,9 +972,11 @@ export function nutritionData(db: AuthDatabase, userId: string) {
     });
 
     const dayView = await daily(updated.day);
+    const savedMeal = dayView.meals.find((m) => m.id === updated.id)!;
     return {
       deduplicated: updated.deduplicated,
-      meal: dayView.meals.find((m) => m.id === updated.id)!,
+      meal: savedMeal,
+      alcoholLogged: diaryMealContainsAlcohol(savedMeal),
       dailyTotals: dayView.totals,
       dailyCalorieTarget: dayView.target,
       remainingCalorieAllowance: dayView.remaining,

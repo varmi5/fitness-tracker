@@ -386,6 +386,54 @@ try {
   assert.notEqual(ownerSyncAfter.token, ownerSyncBefore.token);
   assert.equal(memberSyncAfter.token, memberSyncBefore.token);
   console.log("OAuth registration, PKCE, consent, token exchange, authenticated HTTP MCP tools, and user-scoped sync token passed.");
+
+  const drinkDay = "2026-11-13";
+  const movedDay = "2026-11-14";
+  async function readStreak(day, session = cookie) {
+    const result = await fetch(url(`/api/streaks?day=${day}`), { headers: { Cookie: session } });
+    assert.equal(result.status, 200);
+    return result.json();
+  }
+  async function writeMcpMeal(name, args) {
+    const result = await mcpCall("tools/call", { name, arguments: args });
+    assert.equal(result.isError, false, result.content[0].text);
+    return JSON.parse(result.content[0].text);
+  }
+  const confirmed = await post("/api/streaks", { day: drinkDay, drank: false }, { Cookie: cookie });
+  assert.equal(confirmed.status, 200);
+  const first = await writeMcpMeal("log_meal", {
+    day: drinkDay, time: "19:00", name: "Drinks with dinner", category: "drinks",
+    idempotencyKey: "smoke-alcohol-free",
+    items: ["Heineken 0.0% lager", "Ginger beer", "Red wine sauce", "Virgin mojito"].map((name) => ({ name })),
+  });
+  assert.equal(first.alcoholLogged, false);
+  assert.equal((await readStreak(drinkDay)).selectedDrink, false);
+
+  const append = { id: first.meal.id, appendItems: [{ name: "Guinness stout" }, { name: "Glass of red wine" }], idempotencyKey: "smoke-alcohol-append" };
+  assert.equal((await writeMcpMeal("update_meal", append)).alcoholLogged, true);
+  assert.equal((await writeMcpMeal("update_meal", append)).meal.items.length, 6);
+  const drank = await readStreak(drinkDay);
+  assert.equal(drank.lastDrink, drinkDay);
+  assert.equal(drank.selectedDrink, true);
+  assert.equal(drank.selectedDrinkFromDiary, true);
+  assert.equal((await readStreak(drinkDay, memberCookie)).selectedDrink, null);
+
+  const second = await writeMcpMeal("log_meal", {
+    day: movedDay, time: "18:00", name: "Pint of beer", category: "drinks",
+    items: [{ name: "Pint of lager", calories: 190 }],
+  });
+  assert.equal(second.alcoholLogged, true);
+  assert.equal((await readStreak(movedDay)).selectedDrink, true);
+
+  await writeMcpMeal("update_meal", { id: first.meal.id, day: movedDay });
+  assert.equal((await readStreak(drinkDay)).selectedDrink, false);
+  assert.equal((await readStreak(movedDay)).selectedDrink, true);
+  await writeMcpMeal("delete_meal", { id: first.meal.id, confirmation: "DELETE" });
+  assert.equal((await readStreak(movedDay)).selectedDrink, true);
+  await writeMcpMeal("delete_meal", { id: second.meal.id, confirmation: "DELETE" });
+  assert.equal((await readStreak(movedDay)).selectedDrink, null);
+  assert.equal((await readStreak(drinkDay)).selectedDrink, false);
+  console.log("MCP drinks update alcohol check-ins by diary date, skip alcohol-free and cooking items, and follow edits and deletion.");
 } finally {
   await stopApp();
   await database.stop();

@@ -50,6 +50,10 @@ for every user. Never use another person's records or chat memory as the health 
 - An estimate or uploaded photo alone is not a request to save. Log when explicitly asked.
 - Use `log_meal` with one or more items and a supported category: `breakfast`, `lunch`,
   `dinner`, `snacks` or `drinks`.
+- Use `drinks` for standalone beverages. Give each alcoholic drink a specific item name
+  such as "Guinness stout" or "red wine", including when it accompanies food. Keep qualifiers
+  like "alcohol-free" or "0.0%" in the name. When the response has `alcoholLogged: true`,
+  the drink counts toward the alcohol check-in for that diary entry's local date.
 - Generate an intent-specific `idempotencyKey` and reuse it for retries of the same write.
   A genuinely additional meal/serving gets a new intent key; do not reuse a date-only key.
 - For “add another spoon of dhal” or “two more dosas”, find the exact meal ID and use

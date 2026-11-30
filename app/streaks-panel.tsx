@@ -6,10 +6,11 @@ import type { streaksForAccount } from "../lib/streaks";
 
 type Streaks = Awaited<ReturnType<typeof streaksForAccount>>;
 
-export function StreaksPanel({ day, mealCount, calories, onNotifications }: {
+export function StreaksPanel({ day, mealCount, calories, diaryAlcohol, onNotifications }: {
   day: string;
   mealCount: number;
   calories: number | null;
+  diaryAlcohol: boolean;
   onNotifications: () => void;
 }) {
   const [streaks, setStreaks] = useState<Streaks | null>(null);
@@ -35,7 +36,13 @@ export function StreaksPanel({ day, mealCount, calories, onNotifications }: {
     }
     void load();
     return () => controller.abort();
-  }, [day, mealCount, calories, refresh]);
+  }, [day, mealCount, calories, diaryAlcohol, refresh]);
+
+  useEffect(() => {
+    const reload = () => setRefresh((value) => value + 1);
+    window.addEventListener("fitnesstrackr:sync", reload);
+    return () => window.removeEventListener("fitnesstrackr:sync", reload);
+  }, []);
 
   async function save(drank: boolean | null) {
     setBusy(true);
@@ -60,6 +67,7 @@ export function StreaksPanel({ day, mealCount, calories, onNotifications }: {
   }
 
   const entry = streaks?.selectedDay === day ? streaks.selectedDrink : null;
+  const alcoholFromDiary = streaks?.selectedDay === day && streaks.selectedDrinkFromDiary;
   const canEdit = streaks?.selectedDay === day && day <= streaks.today && !busy;
   const date = new Date(`${day}T12:00:00Z`).toLocaleDateString("en-GB", { month: "short", day: "numeric", timeZone: "UTC" });
 
@@ -74,17 +82,17 @@ export function StreaksPanel({ day, mealCount, calories, onNotifications }: {
         <div><strong className="num">{streaks ? `${streaks.alcoholFreeDays}d` : "—"}</strong><span>Alcohol-free</span></div>
       </div>
       <button type="button" className="secondary compact" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-        Alcohol check-in for {date}
+        {alcoholFromDiary ? `Alcohol in diary · ${date}` : `Alcohol check-in for ${date}`}
       </button>
       {expanded && (
         <div className="streaks-checkin">
-          <div className="button-row" role="group" aria-label={`Alcohol check-in for ${date}`}>
+          {alcoholFromDiary ? <p className="metric-provenance">Counted from your food diary. Edit or remove the drink there to correct this check-in.</p> : <div className="button-row" role="group" aria-label={`Alcohol check-in for ${date}`}>
             <button type="button" className={entry === false ? "compact" : "secondary compact"} aria-pressed={entry === false}
               disabled={!canEdit} onClick={() => void save(false)}>Alcohol-free</button>
             <button type="button" className={entry === true ? "compact" : "secondary compact"} aria-pressed={entry === true}
               disabled={!canEdit} onClick={() => void save(true)}>Log alcohol</button>
             {entry !== null && <button type="button" className="secondary compact" disabled={!canEdit} onClick={() => void save(null)}>Clear</button>}
-          </div>
+          </div>}
           <p className="metric-provenance">Alcohol-free streaks count consecutive days you check in.</p>
           {streaks?.lastDrink && <p className="metric-provenance">Last drink logged {streaks.lastDrink}{streaks.daysSinceDrink === 0 ? " · today" : ` · ${streaks.daysSinceDrink}d ago`}</p>}
         </div>

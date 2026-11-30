@@ -1,5 +1,6 @@
-import { and, eq, isNotNull, lte } from "drizzle-orm";
+import { and, eq, lte, sql } from "drizzle-orm";
 import { z } from "zod";
+import { alcoholDrinkName, alcoholNameExclusion } from "./alcohol-diary";
 import type { AuthDatabase } from "./auth";
 import { addDays, localDay } from "./nutrition-model";
 import { alcoholCheckin, meal, mealItem, nutritionPreference } from "./schema";
@@ -23,21 +24,31 @@ async function streakDay(db: AuthDatabase, userId: string, now: Date) {
 }
 
 export async function loadStreaks(db: AuthDatabase, userId: string, today: string, selectedDay = today) {
-  const [food, alcohol] = await Promise.all([
-    db.selectDistinct({ day: meal.localDay }).from(meal)
+  const [diary, alcohol] = await Promise.all([
+    db.select({
+      day: meal.localDay,
+      hasCalories: sql<boolean>`bool_or(${mealItem.calories} IS NOT NULL)`,
+      hasAlcohol: sql<boolean>`bool_or(${mealItem.name} ~* ${alcoholDrinkName.source} AND ${mealItem.name} !~* ${alcoholNameExclusion.source})`,
+    }).from(meal)
       .innerJoin(mealItem, and(eq(mealItem.mealId, meal.id), eq(mealItem.userId, userId)))
-      .where(and(eq(meal.userId, userId), lte(meal.localDay, today), isNotNull(mealItem.calories))),
+      .where(and(eq(meal.userId, userId), lte(meal.localDay, today)))
+      .groupBy(meal.localDay),
     db.select({ day: alcoholCheckin.day, drank: alcoholCheckin.drank }).from(alcoholCheckin)
       .where(and(eq(alcoholCheckin.userId, userId), lte(alcoholCheckin.day, today))),
   ]);
-  const logged = new Set(food.map((row) => row.day));
+  const logged = new Set(diary.filter((row) => row.hasCalories).map((row) => row.day));
+  const diaryAlcohol = new Set(diary.filter((row) => row.hasAlcohol).map((row) => row.day));
   const checkins = new Map(alcohol.map((row) => [row.day, row.drank]));
-  const lastDrink = alcohol.reduce<string | null>((latest, row) =>
-    row.drank && (latest == null || row.day > latest) ? row.day : latest, null);
+  for (const day of diaryAlcohol) checkins.set(day, true);
+  let lastDrink: string | null = null;
+  for (const [day, drank] of checkins) {
+    if (drank && (lastDrink == null || day > lastDrink)) lastDrink = day;
+  }
   return {
     today,
     selectedDay,
     selectedDrink: checkins.get(selectedDay) ?? null,
+    selectedDrinkFromDiary: diaryAlcohol.has(selectedDay),
     loggedToday: logged.has(today),
     foodDays: countStreak(today, (day) => logged.has(day), logged.has(today)),
     alcoholFreeDays: countStreak(today, (day) => checkins.get(day) === false, checkins.has(today)),

@@ -1,6 +1,7 @@
 "use client";
 
 import { foodEmoji } from "../lib/food-emoji";
+import { diaryMealContainsAlcohol } from "../lib/alcohol-diary";
 
 import dynamic from "next/dynamic";
 import { useState } from "react";
@@ -214,7 +215,7 @@ export function NutritionView({
       />
 
       <StreaksPanel day={selectedDay} mealCount={dayView.meals.length} calories={dayView.totals.calories}
-        onNotifications={onStreakNotifications} />
+        diaryAlcohol={dayView.meals.some(diaryMealContainsAlcohol)} onNotifications={onStreakNotifications} />
 
       {/* Chronological Meal Diary */}
       <section style={{ display: "grid", gap: ".65rem" }} aria-label="Meal diary">
@@ -244,6 +245,7 @@ export function NutritionView({
                         <MealCategoryIcon category={meal.category} size={13} />
                         {CATEGORY_LABELS[meal.category]}
                       </span>
+                      {diaryMealContainsAlcohol(meal) && <span className="pill amber-soft">Alcohol</span>}
                       <span className="num" style={{ fontSize: ".8rem", color: "var(--muted)" }}>
                         {meal.localTime}
                       </span>
