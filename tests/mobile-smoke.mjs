@@ -268,6 +268,13 @@ try {
     assert.equal(await modal.getByLabel("Food name", { exact: true }).count(), 2);
     await modal.getByRole("button", { name: "Close composer" }).click();
 
+    if (process.env.UI_FOCUS === "food") {
+      console.log(`${name}: food search, stale response cancellation, provider failure, favourites, portions and multiple foods passed.`);
+      await browser.close();
+      browser = undefined;
+      continue;
+    }
+
     for (const tab of ["Today", "Training", "Nutrition", "Body"]) {
       await page.getByRole("navigation").getByRole("button", { name: tab, exact: true }).click();
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
