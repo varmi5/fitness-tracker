@@ -5,7 +5,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { catalogueById, catalogueCount, searchCatalogue } from "../lib/food-catalogue";
 import { calculateFoodPortion, foodToSavedInput, standardMeasures, type FoodDefinition } from "../lib/food-catalogue-model";
-import { parseBrandedFood, searchBrandedFoods } from "../lib/branded-foods";
+import { barcodeFood, parseBrandedFood, searchBrandedFoods } from "../lib/branded-foods";
 import { nutritionData } from "../lib/nutrition-data";
 import { addDays, localDay, mealItemInput } from "../lib/nutrition-model";
 import { discoverFoods } from "../lib/food-discovery";
@@ -88,6 +88,45 @@ test("branded search uses full text/brand query, caches public results and skips
     const row = (await db.select().from(schema.foodProviderCache))[0];
     assert.equal(row.key.includes("Alpro"), false);
   } finally { globalThis.fetch = original; }
+});
+
+test("live-style branded hits fetch product nutrition by barcode and retain metadata if the provider is partial", async () => {
+  const original = globalThis.fetch;
+  const uk = "3073780828642";
+  const missing = "3073781208924";
+  const image = "https://images.openfoodfacts.org/images/products/307/378/082/8642/front.1.100.jpg";
+  const metadata = [
+    { code: uk, brands: ["xx:Babybel"], product_name: "Babybel Light Mini", image_front_thumb_url: image, countries: ["en:united-kingdom"] },
+    { code: missing, brands: ["xx:Babybel"], product_name: "Mini Babybel Light", countries: ["en:united-kingdom"] },
+  ];
+  const detail = { ...metadata[0], brands: "Babybel", image_front_thumb_url: undefined,
+    serving_size: "1 unit (20 g)", nutriments: { "energy-kcal_100g": 210, proteins_100g: 25 } };
+  const requests: string[] = [];
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = new URL(String(input));
+    requests.push(url.pathname);
+    if (url.hostname === "search.openfoodfacts.org") return Response.json({ hits: [...metadata, metadata[0]] });
+    if (url.pathname === "/api/v2/search") {
+      assert.equal(url.searchParams.get("code"), `${uk},${missing}`);
+      return Response.json({ products: [detail, { ...detail, code: "1234567890123" }] });
+    }
+    assert.equal(url.pathname, `/api/v2/product/${uk}.json`);
+    return Response.json({ product: detail });
+  }) as typeof fetch;
+  try {
+    const results = await searchBrandedFoods(db, "FOOD-A", "Babybel Light");
+    assert.equal(results.length, 2);
+    assert.equal(results[0].brand, "Babybel");
+    assert.equal(results[0].details?.ukMarket, true);
+    assert.equal(results[0].details?.imageUrl, image);
+    assert.equal(calculateFoodPortion(results[0], "label-serving", 1).calories, 42);
+    assert.equal(results[1].calories, null);
+    assert.equal((await barcodeFood(db, "FOOD-A", uk))?.proteinG, 25);
+    await searchBrandedFoods(db, "FOOD-B", "babybel light");
+    assert.deepEqual(requests, ["/search", "/api/v2/search", `/api/v2/product/${uk}.json`]);
+  } finally {
+    globalThis.fetch = original;
+  }
 });
 
 test("ranked food discovery recalls old branded entries, respects explicit brands and keeps private aliases isolated", async () => {
