@@ -2851,3 +2851,15 @@ details.settings-accordion[open] > summary.settings-accordion-summary .settings-
 .data-source-save { position: sticky; bottom: 0; padding: .55rem 0 max(.55rem, env(safe-area-inset-bottom)); background: var(--bg); z-index: 1; }
 .data-source-save button { width: 100%; }
 .physique-lock h2 { margin: 0; }
+
+.streaks-card, .streaks-checkin { display: grid; gap: .55rem; }
+.streaks-card h2 { display: inline-flex; align-items: center; gap: .35rem; margin: 0; }
+.streaks-card h2 svg { color: var(--accent); }
+.streaks-card > button { justify-self: start; }
+.streaks-counts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+.streaks-counts > div { display: grid; gap: .1rem; padding: .5rem .65rem; border-radius: 12px; background: var(--surface-soft); }
+.streaks-counts strong { font-size: 1.3rem; }
+.streaks-counts span { font-size: .75rem; color: var(--muted); }
+#streak-notifications { scroll-margin-top: 5rem; }
+.streak-notification-settings { display: grid; gap: .55rem; padding-top: .65rem; border-top: 1px solid var(--border); }
+.streak-notification-settings h2 { margin: 0; }

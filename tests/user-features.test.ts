@@ -7,7 +7,8 @@ import { drizzle } from "drizzle-orm/pglite";
 import { eq } from "drizzle-orm";
 import { macroEnergy, rebalanceMacros } from "../lib/macro-targets";
 import { nutritionData } from "../lib/nutrition-data";
-import { dueTimes, processReminders, registerPush, saveReminderSettings, reminderSettings, unregisterPush } from "../lib/reminders";
+import { dueTimes, processReminders, registerPush, saveReminderSettings, saveStreakReminder, reminderSettings, unregisterPush } from "../lib/reminders";
+import { loadStreaks, saveAlcoholCheckin } from "../lib/streaks";
 import { processGoogleMeals } from "../lib/google-meal-worker";
 import { processBackgroundGoogleMeals } from "../lib/background-work";
 import { seal } from "../lib/google-health";
@@ -15,7 +16,7 @@ import * as schema from "../lib/schema";
 const pg = new PGlite(); const db = drizzle(pg, { schema });
 before(async () => {
   for (const file of (await readdir("migrations")).filter((name) => name.endsWith(".sql")).sort()) await pg.exec(await readFile(`migrations/${file}`, "utf8"));
-  for (const id of ["USER-A", "USER-B"]) await db.insert(schema.user).values({ id, name: id, email: `${id}@example.test`, createdAt: new Date(), updatedAt: new Date() });
+  for (const id of ["USER-A", "USER-B", "streak-user"]) await db.insert(schema.user).values({ id, name: id, email: `${id}@example.test`, createdAt: new Date(), updatedAt: new Date() });
 });
 after(() => pg.close());
 test("macro rebalance keeps protein/fibre, historical plans and accounts isolated", async () => {
@@ -42,6 +43,65 @@ test("push schedules respect London DST, encrypted device ownership and deduplic
  await assert.rejects(()=>registerPush(db,"USER-B",{...subscription,endpoint:"https://127.0.0.1/private"}));
  delete process.env.VAPID_PUBLIC_KEY; delete process.env.VAPID_PRIVATE_KEY;
 });
+test("food and confirmed alcohol-free streaks respect gaps, reset on drinking and send one opt-in daily push", async () => {
+  const userId = "streak-user";
+  const today = "2026-07-06";
+  const now = new Date(`${today}T17:31:00Z`);
+  const diary = nutritionData(db, userId);
+  await diary.setPreferences({ timezone: "Europe/London" });
+  for (const day of ["2026-07-02", "2026-07-04", "2026-07-05"]) {
+    await diary.log({ day, time: "08:00", name: "Test breakfast", category: "breakfast",
+      items: [{ name: "Test meal", amount: 1, unit: "item", calories: 240 }] });
+  }
+  assert.equal((await loadStreaks(db, userId, today)).foodDays, 2);
+  assert.equal((await loadStreaks(db, "USER-A", today)).foodDays, 0);
+
+  await saveAlcoholCheckin(db, userId, { day: "2026-07-02", drank: false }, now);
+  assert.equal((await loadStreaks(db, userId, today)).alcoholFreeDays, 0);
+  await saveAlcoholCheckin(db, userId, { day: "2026-07-04", drank: false }, now);
+  await saveAlcoholCheckin(db, userId, { day: "2026-07-05", drank: false }, now);
+  assert.equal(await saveAlcoholCheckin(db, userId, { day: "2026-07-07", drank: false }, now), null);
+  assert.equal((await loadStreaks(db, userId, today)).alcoholFreeDays, 2);
+  await saveAlcoholCheckin(db, userId, { day: today, drank: true }, now);
+  const reset = await loadStreaks(db, userId, today);
+  assert.equal(reset.alcoholFreeDays, 0);
+  assert.equal(reset.daysSinceDrink, 0);
+  await saveAlcoholCheckin(db, userId, { day: today, drank: false }, now);
+  assert.equal((await loadStreaks(db, userId, today)).alcoholFreeDays, 3);
+  assert.equal((await loadStreaks(db, "USER-A", today)).alcoholFreeDays, 0);
+
+  const priorSecret = process.env.BETTER_AUTH_SECRET;
+  process.env.BETTER_AUTH_SECRET = randomBytes(32).toString("hex");
+  process.env.VAPID_PUBLIC_KEY = "synthetic";
+  process.env.VAPID_PRIVATE_KEY = "synthetic";
+  try {
+    await registerPush(db, userId, { endpoint: "https://fcm.googleapis.com/fcm/send/streak-device", keys: { p256dh: "a".repeat(87), auth: "a".repeat(22) } });
+    await saveStreakReminder(db, userId, { enabled: true, time: "18:30" });
+    assert.equal((await reminderSettings(db, userId)).enabled, false);
+    const payloads: { title: string; body: string; tag: string }[] = [];
+    const send = (async (_device: unknown, payload?: string | Buffer | null) => {
+      payloads.push(JSON.parse(String(payload)));
+      return { statusCode: 201, body: "", headers: {} };
+    }) as Parameters<typeof processReminders>[2];
+    await processReminders(db, new Date(`${today}T17:29:00Z`), send);
+    assert.equal(payloads.length, 0);
+    await processReminders(db, now, send);
+    await processReminders(db, now, send);
+    await saveStreakReminder(db, userId, { enabled: true, time: "18:40" });
+    await processReminders(db, new Date(`${today}T17:41:00Z`), send);
+    assert.equal(payloads.length, 1);
+    assert.match(payloads[0].body, /2 days of food logging.*3 alcohol-free days/);
+    assert.equal(payloads[0].tag, `streak-reminder-${today}`);
+    await saveStreakReminder(db, userId, { enabled: false, time: "18:40" });
+    await processReminders(db, new Date("2026-07-07T17:41:00Z"), send);
+    assert.equal(payloads.length, 1);
+  } finally {
+    delete process.env.VAPID_PUBLIC_KEY; delete process.env.VAPID_PRIVATE_KEY;
+    if (priorSecret === undefined) delete process.env.BETTER_AUTH_SECRET;
+    else process.env.BETTER_AUTH_SECRET = priorSecret;
+  }
+});
+
 test("Google meal retries reuse IDs, replacement confirms before cleanup and deletion queues survive local deletion", async () => {
  process.env.FITNESS_INTEGRATION_KEY=randomBytes(32).toString("hex");
  const a=nutritionData(db,"USER-A"); const b=nutritionData(db,"USER-B");

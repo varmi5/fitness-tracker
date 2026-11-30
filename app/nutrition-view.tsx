@@ -24,6 +24,8 @@ import {
   type TrackerSnapshot,
 } from "./types";
 
+import { StreaksPanel } from "./streaks-panel";
+
 const NutritionTrends = dynamic(() => import("./nutrition-trends").then((m) => m.NutritionTrends), {
   ssr: false,
   loading: () => <p className="empty">Loading nutrition trends…</p>,
@@ -40,6 +42,7 @@ interface NutritionViewProps {
   loading: boolean;
   onSelectDay: (day: string) => void;
   onLogMeal: () => void;
+  onStreakNotifications: () => void;
   onEditMeal: (meal: MealRecord) => void;
   onDuplicateMeal: (id: string, targetDay?: string) => void;
   onMoveMeal: (id: string, targetDay: string) => void;
@@ -91,6 +94,7 @@ export function NutritionView({
   loading,
   onSelectDay,
   onLogMeal,
+  onStreakNotifications,
   onEditMeal,
   onDuplicateMeal,
   onMoveMeal,
@@ -208,6 +212,9 @@ export function NutritionView({
           },
         ]}
       />
+
+      <StreaksPanel day={selectedDay} mealCount={dayView.meals.length} calories={dayView.totals.calories}
+        onNotifications={onStreakNotifications} />
 
       {/* Chronological Meal Diary */}
       <section style={{ display: "grid", gap: ".65rem" }} aria-label="Meal diary">

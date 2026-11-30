@@ -7,7 +7,7 @@ import type { DailyNutritionView } from "../lib/nutrition-data";
 import type { PulseInsightsView } from "./types";
 import { ReminderSettings } from "./reminder-settings";
 import { MacroTargetEditor } from "./macro-target-editor";
-import { useEffect, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode, type Ref } from "react";
 import { AlertTriangle, ArrowDownToLine, Bug, ChevronDown, ChevronRight, Copy, Fingerprint, RefreshCw, Upload } from "lucide-react";
 import { TwoWaySyncIcon } from "../components/icons";
 import { Button } from "../components/ui/button";
@@ -29,6 +29,7 @@ import {
 } from "./types";
 
 interface SettingsViewProps {
+  openNotifications?: boolean;
   today: string;
   day?: DailyNutritionView;
   pulse?: PulseInsightsView | null;
@@ -64,6 +65,7 @@ interface SettingsViewProps {
 }
 
 export function SettingsView({
+  openNotifications,
   today,
   day,
   pulse,
@@ -97,6 +99,10 @@ export function SettingsView({
   onOpenOnboarding,
   onMessage,
 }: SettingsViewProps) {
+  const notifications = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (openNotifications) notifications.current?.scrollIntoView({ block: "start" });
+  }, [openNotifications]);
   const resolvedInitialMode: TrackingMode =
     settings.trackingMode ?? (settings.preferredEnergySource === "google" ? "fitbit" : "manual");
   const [targetCalories, setTargetCalories] = useState(String(settings.targetToday));
@@ -1049,8 +1055,10 @@ export function SettingsView({
 
       {/* Meal & Weigh-in Reminders */}
       <SettingsDropdown
+        detailsRef={notifications}
+        defaultOpen={openNotifications}
         title="Reminders & Notifications"
-        subtitle="Meal logging and morning weigh-in push reminders"
+        subtitle="Meal reminders and daily streaks"
         badge="Push alerts"
       >
         <ReminderSettings />
@@ -1278,6 +1286,7 @@ export function SettingsView({
 
 function SettingsDropdown({
   id,
+  detailsRef,
   title,
   subtitle,
   badge,
@@ -1286,6 +1295,7 @@ function SettingsDropdown({
   children,
 }: {
   id?: string;
+  detailsRef?: Ref<HTMLDetailsElement>;
   title: string;
   subtitle?: string;
   badge?: string;
@@ -1294,7 +1304,7 @@ function SettingsDropdown({
   children: ReactNode;
 }) {
   return (
-    <details className="card settings-accordion" id={id} open={defaultOpen}>
+    <details className="card settings-accordion" id={id} ref={detailsRef} open={defaultOpen}>
       <summary className="settings-accordion-summary">
         <div className="settings-accordion-title">
           <h2>{title}</h2>
