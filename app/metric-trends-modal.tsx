@@ -14,7 +14,8 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { weightReadingsThrough } from "../lib/metrics";
+import { weightReadingsThrough, weightTrend } from "../lib/metrics";
+import { WeightTrendChart } from "./weight-trend";
 import type { DailyNutritionView } from "../lib/nutrition-data";
 import { addDays } from "../lib/nutrition-model";
 import type { DailyStrainView, NutritionHistory, NutritionSettings, RecoveryInsightView, TrackerSnapshot } from "./types";
@@ -54,6 +55,7 @@ export function MetricTrendsModal({
 }: MetricTrendsModalProps) {
   const [metric, setMetric] = useState<TrendMetricKind>(initialMetric);
   const [days, setDays] = useState<TimeframeDays>(30);
+  const [weightDays, setWeightDays] = useState<TimeframeDays | 0>(0);
   const [strainDays, setStrainDays] = useState<Record<number, DailyStrainView[]>>({});
   const [nutrition90, setNutrition90] = useState<NutritionHistory | null>(null);
   const [loading, setLoading] = useState(false);
@@ -86,7 +88,7 @@ export function MetricTrendsModal({
         .finally(() => {
           if (active) setLoading(false);
         });
-    } else if ((metric === "energy" || metric === "weight") && days === 90 && !nutrition90) {
+    } else if (metric === "energy" && days === 90 && !nutrition90) {
       setLoading(true);
       setError(null);
       fetch(`/api/nutrition?from=${addDays(today, -89)}&to=${today}`, { cache: "no-store" })
@@ -134,16 +136,11 @@ export function MetricTrendsModal({
   }, [days, nutrition90, history30, today]);
 
   const weightChartData = useMemo(() => {
-    const from = addDays(today, -(days - 1));
-    const nutrition = days === 90 && nutrition90 ? nutrition90 : history30;
-    return weightReadingsThrough(tracker.readings, [...nutrition.days, ...(daily ? [daily] : [])], today, settings.sourceSettings?.weight)
-      .filter((reading) => reading.date >= from)
-      .map(({ date, value }) => ({
-        day: date,
-        label: shortDay(date),
-        weightKg: Number(value.toFixed(1)),
-      }));
-  }, [days, today, tracker.readings, history30, nutrition90, daily, settings.sourceSettings?.weight]);
+    if (metric !== "weight") return [];
+    const readings = weightReadingsThrough(tracker.readings, tracker.weightHistory ?? [...history30.days, ...(daily ? [daily] : [])],
+      today, settings.sourceSettings?.weight);
+    return weightTrend(readings, today, weightDays ? addDays(today, 1 - weightDays) : undefined);
+  }, [metric, weightDays, today, tracker.readings, tracker.weightHistory, history30, daily, settings.sourceSettings?.weight]);
 
   const strainStats = useMemo(() => {
     const valid = strainChartData.filter((d) => d.overall != null);
@@ -170,17 +167,10 @@ export function MetricTrendsModal({
     return { avgIn, avgBurn, avgDef, intakeDays: validIntake.length, balanceDays: validDeficit.length };
   }, [energyChartData]);
 
-  const weightStats = useMemo(() => {
-    if (!weightChartData.length) return null;
-    const first = weightChartData[0].weightKg;
-    const latest = weightChartData[weightChartData.length - 1].weightKg;
-    const min = Math.min(...weightChartData.map((d) => d.weightKg));
-    const max = Math.max(...weightChartData.map((d) => d.weightKg));
-    const delta = Number((latest - first).toFixed(1));
-    return { latest, delta, min, max };
-  }, [weightChartData]);
 
   if (!open) return null;
+  const selectedRange = metric === "weight" ? weightDays : days;
+  const ranges = metric === "weight" ? [7, 30, 90, 0] as const : [7, 30, 90] as const;
 
   return (
     <dialog className="modal-backdrop" open aria-label="Metric Trends" onClick={(e) => e.target === e.currentTarget && onClose()}>
@@ -214,24 +204,24 @@ export function MetricTrendsModal({
             ))}
           </div>
           <div className="segments" role="group" aria-label="Timeframe">
-            {([7, 30, 90] as TimeframeDays[]).map((d) => (
+            {ranges.map((d) => (
               <button
                 key={d}
                 type="button"
-                className={days === d ? "" : "secondary"}
-                aria-pressed={days === d}
+                className={selectedRange === d ? "" : "secondary"}
+                aria-pressed={selectedRange === d}
                 style={{ minHeight: "34px", padding: ".2rem .75rem", fontSize: ".76rem" }}
-                onClick={() => setDays(d)}
+                onClick={() => metric === "weight" ? setWeightDays(d) : d !== 0 && setDays(d)}
               >
-                {d}D
+                {d === 0 ? "All" : `${d}D`}
               </button>
             ))}
           </div>
         </div>
 
         <div className="modal-body">
-          {error && <p role="alert" className="empty">{error}. Close and reopen trends to try again.</p>}
-          {loading && <p className="empty">Loading {days}D history…</p>}
+          {metric !== "weight" && error && <p role="alert" className="empty">{error}. Close and reopen trends to try again.</p>}
+          {metric !== "weight" && loading && <p className="empty">Loading {days}D history…</p>}
 
           {!loading && !error && metric === "strain" && (
             <>
@@ -339,57 +329,8 @@ export function MetricTrendsModal({
             </>
           )}
 
-          {!loading && !error && metric === "weight" && (
-            <>
-              {weightStats ? (
-                <>
-                  <div className="energy-strip" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))", marginTop: 0 }}>
-                    <div className="energy-cell">
-                      <span>Latest</span>
-                      <strong className="num">{weightStats.latest.toFixed(1)} kg</strong>
-                    </div>
-                    <div className="energy-cell">
-                      <span>{days}D Change</span>
-                      <strong
-                        className="num"
-                        style={{ color: weightStats.delta <= 0 ? "var(--status-good)" : "var(--strain-color)" }}
-                      >
-                        {weightStats.delta > 0 ? "+" : ""}
-                        {weightStats.delta.toFixed(1)} kg
-                      </strong>
-                    </div>
-                    <div className="energy-cell">
-                      <span>Range</span>
-                      <strong className="num">{weightStats.min.toFixed(1)}–{weightStats.max.toFixed(1)}</strong>
-                    </div>
-                  </div>
+          {metric === "weight" && <WeightTrendChart points={weightChartData} units={tracker.settings.units} />}
 
-                  <section className="card" style={{ display: "grid", gap: ".5rem" }}>
-                    <span className="eyebrow">Weight Trajectory ({days}D)</span>
-                    <div style={{ width: "100%", height: 240 }}>
-                      <ResponsiveContainer width="100%" height="100%">
-                        <AreaChart data={weightChartData} margin={{ top: 10, right: 8, left: -14, bottom: 0 }}>
-                          <defs>
-                            <linearGradient id="silkWeightGrad" x1="0" y1="0" x2="0" y2="1">
-                              <stop offset="5%" stopColor="#06b6d4" stopOpacity={0.35} />
-                              <stop offset="95%" stopColor="#06b6d4" stopOpacity={0.02} />
-                            </linearGradient>
-                          </defs>
-                          <CartesianGrid strokeDasharray="3 3" stroke="rgba(46,48,64,0.08)" />
-                          <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#585a68" }} minTickGap={22} />
-                          <YAxis domain={["dataMin - 1", "dataMax + 1"]} tick={{ fontSize: 11, fill: "#585a68" }} />
-                          <Tooltip />
-                          <Area type="monotone" dataKey="weightKg" name="Weight (kg)" stroke="#06b6d4" strokeWidth={2.5} fill="url(#silkWeightGrad)" connectNulls={false} />
-                        </AreaChart>
-                      </ResponsiveContainer>
-                    </div>
-                  </section>
-                </>
-              ) : (
-                <p className="empty">No weight entries logged in the last {days} days.</p>
-              )}
-            </>
-          )}
         </div>
       </div>
     </dialog>

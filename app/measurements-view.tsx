@@ -10,6 +10,7 @@ import {
   metrics,
   readingsFor,
   weightReadingsThrough,
+  weightTrend,
   recomp,
   summary,
   type Metric,
@@ -98,18 +99,23 @@ export function MeasurementsView({
     : null;
 
   const weightMetric = metrics.find((m) => m.key === "weight")!;
-  const weightReadings = weightReadingsThrough(readings, [...(history30?.days ?? []), ...(daily ? [daily] : [])], today, nutritionSettings?.sourceSettings?.weight);
+  const weightReadings = weightReadingsThrough(readings, snapshot.weightHistory ?? [...(history30?.days ?? []), ...(daily ? [daily] : [])], today, nutritionSettings?.sourceSettings?.weight);
   const weightSummary = summary(weightReadings, today);
   const latestWeightKg = weightSummary.latest?.value ?? null;
-  const recentWeights = weightReadings
-    .filter((reading) => reading.date >= addDays(today, -13))
-    .map((reading) => reading.value);
-  const minWeight = Math.min(...recentWeights);
-  const weightSpan = Math.max(...recentWeights) - minWeight || 1;
-  const weightSparkPoints = recentWeights.length < 2 ? "" : recentWeights
-    .map((weight, index) =>
-      `${((index / (recentWeights.length - 1)) * 124 + 3).toFixed(1)},${(30 - ((weight - minWeight) / weightSpan) * 24).toFixed(1)}`)
-    .join(" ");
+  const sparkFrom = addDays(today, -13);
+  const recentTrend = weightTrend(weightReadings, today, sparkFrom);
+  const trendValues = recentTrend.flatMap((point) => point.average == null ? [] : [point.average]);
+  const minWeight = Math.min(...trendValues);
+  const weightSpan = Math.max(...trendValues) - minWeight;
+  let penDown = false;
+  const weightSparkPath = trendValues.length < 2 ? "" : recentTrend.map(({ date, average }) => {
+    if (average == null) { penDown = false; return ""; }
+    const x = 3 + (Date.parse(date) - Date.parse(sparkFrom)) / (13 * 86_400_000) * 124;
+    const y = weightSpan > 0 ? 30 - (average - minWeight) / weightSpan * 24 : 17;
+    const command = penDown ? "L" : "M";
+    penDown = true;
+    return `${command}${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(" ");
 
   const selected = readings.filter((r) => r.date === date);
   const [waistMetric, leftMetric, rightMetric] = metrics;
@@ -179,7 +185,7 @@ export function MeasurementsView({
             </button>
           </div>
         </div>
-        <TrendChart readings={readings} today={today} units={settings.units} height={settings.heightCm} />
+        <TrendChart readings={readings} weights={weightReadings} today={today} units={settings.units} height={settings.heightCm} />
       </>
     );
   }
@@ -293,7 +299,7 @@ export function MeasurementsView({
         </div>
       </div>
 
-      {/* Weight Telemetry Hero with 14-day sparkline */}
+      {/* Weight summary with a 14-day view of the rolling average */}
       <button
         type="button"
         className="card card-interactive"
@@ -313,21 +319,18 @@ export function MeasurementsView({
               <small>{displayUnit(weightMetric, settings.units)}</small>
             </div>
             <div style={{ fontSize: ".76rem", color: "var(--muted)", marginTop: ".15rem" }}>
-              7d avg {readout(weightSummary.weekly, weightMetric, settings.units)} {displayUnit(weightMetric, settings.units)}
-              {weightSummary.change != null
-                ? ` · ${weightSummary.change > 0 ? "+" : ""}${readout(weightSummary.change, weightMetric, settings.units)}`
-                : ""}
+              7-day avg {readout(weightSummary.weekly, weightMetric, settings.units)} {displayUnit(weightMetric, settings.units)}
             </div>
           </div>
-          {weightSparkPoints && (
+          {weightSparkPath && (
             <svg width="130" height="34" viewBox="0 0 130 34" aria-hidden="true">
-              <polyline
+              <path
                 fill="none"
-                stroke="var(--accent-2)"
+                stroke="var(--accent)"
                 strokeWidth="2.4"
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                points={weightSparkPoints}
+                d={weightSparkPath}
               />
             </svg>
           )}
