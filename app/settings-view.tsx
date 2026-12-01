@@ -547,7 +547,7 @@ export function SettingsView({
                 <option value="google">Fitbit Air / Google Health</option>
                 <option value="apple">Apple Watch (Apple Health)</option>
                 <option value="garmin">Garmin</option>
-                <option value="garmin_personal">Garmin Personal</option>
+                {garminPersonalAvailable && <option value="garmin_personal">Garmin Personal</option>}
                 <option value="oura">Oura Ring</option>
                 <option value="whoop">WHOOP</option>
                 <option value="health_connect">Android Health Connect</option>
@@ -561,7 +561,7 @@ export function SettingsView({
                 <option value="auto">Auto (Apple &gt; Garmin &gt; Polar &gt; Fitbit)</option>
                 <option value="apple">Apple Watch (Apple Health)</option>
                 <option value="garmin">Garmin</option>
-                <option value="garmin_personal">Garmin Personal</option>
+                {garminPersonalAvailable && <option value="garmin_personal">Garmin Personal</option>}
                 <option value="google">Fitbit Air / Google Health</option>
                 <option value="polar">Polar</option>
                 <option value="suunto">Suunto</option>
@@ -625,6 +625,19 @@ export function SettingsView({
               Wearable sync is unavailable right now.
             </p>
           )}
+
+          {openWearables?.available && <details className="ow-guide-box">
+            <summary>Set up a Garmin watch</summary>
+            <ol className="ow-steps-list">
+              <li>Sync your watch in the Garmin Connect app.</li>
+              <li>In Garmin Connect, open <strong>More → Settings → Connected Apps</strong>. Enable <strong>Apple Health</strong> on iPhone, or <strong>Health Connect</strong> on Android if available.</li>
+              <li>Choose Apple Health or Health Connect in the FitnessTrackr setup guide, then sync from the Open Wearables app.</li>
+            </ol>
+            <div className="button-row">
+              <a href="https://support.garmin.com/en-GB/?faq=lK5FPB9iPF5PXFkIpFlFPA" target="_blank" rel="noreferrer">Garmin guide for iPhone</a>
+              <a href="https://support.garmin.com/en-GB/?faq=JToBEy0jfe6pIygark2Ui5" target="_blank" rel="noreferrer">Garmin guide for Android</a>
+            </div>
+          </details>}
 
           {openWearables?.available && (
             <>
@@ -860,8 +873,8 @@ export function SettingsView({
         </form>
       </SettingsDropdown>
 
-      {isOwner && <SettingsDropdown id="garmin-personal-settings" title="Garmin Personal" subtitle="Sync directly from your Garmin account">
-        <p>Set your Garmin Personal API key on the server, then sync the last 14 days of workouts, activity and sleep.</p>
+      {isOwner && garminPersonalAvailable && <SettingsDropdown id="garmin-personal-settings" title="Garmin Personal" subtitle="Sync directly from your Garmin account">
+        <p>Sync the last 14 days of workouts, activity and sleep from your Garmin account.</p>
         <p>Use Live Wearables mode to show these metrics. If your watch also sends data to Apple Health or Garmin through Open Wearables, choose your primary route in Data Sources.</p>
         <div className="button-row">
           <Button variant="secondary" disabled={busy} type="button" onClick={() => void onNutritionAction({ action: "sync-garmin-personal" }, "No Garmin records found in the last 14 days.")}>Sync Garmin Personal</Button>
@@ -884,7 +897,12 @@ export function SettingsView({
             onMessage("Could not read the Nutrition CSV.");
           }
         }}>
-          <p>Unzip your MyFitnessPal export and choose the Nutrition CSV. FitnessTrackr imports meal totals and skips dates with other diary entries. Meals without a time use standard meal times.</p>
+          <ol className="ow-steps-list">
+            <li>In MyFitnessPal Premium or Premium+, open <strong>Nutrition → Export</strong> from the More or Profile menu. On the website, use <strong>Reports → Export</strong>.</li>
+            <li>Choose a date range and request the export. Open the ZIP from your email and find the <strong>Nutrition</strong> CSV.</li>
+            <li>Choose that CSV below, then tap <strong>Import meal summaries</strong>.</li>
+          </ol>
+          <p>The export contains meal totals. Dates with other diary entries are skipped. Meals without a time use standard meal times.</p>
           <label className="drop-zone">
             <span>Choose Nutrition CSV</span>
             <input type="file" name="nutritionCsv" accept=".csv,text/csv" required />

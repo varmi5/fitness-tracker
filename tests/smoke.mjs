@@ -18,6 +18,7 @@ const email = "owner@example.test";
 const env = {
   ...process.env, FITNESS_BACKGROUND_WORKER: "false", HOSTNAME: "127.0.0.1", PORT: "3088", SIGNUP_MODE: "closed", FITNESS_PUBLIC_HOME_ENABLED: "",
   BETTER_AUTH_URL: origin, SETUP_CODE: code,
+  GARMIN_PERSONAL_API_KEY: "",
   BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
   PG_POOL_MAX: "4",
   DATABASE_URL: `postgresql://postgres:postgres@${database.getServerConn()}/postgres`,
@@ -83,6 +84,8 @@ try {
   const bootstrap = await bootstrapResponse.json();
   assert.ok(bootstrap.userId);
   assert.equal(bootstrap.isOwner, true);
+  assert.equal(bootstrap.garminPersonalAvailable, false);
+  assert.equal((await post("/api/nutrition", { action: "sync-garmin-personal" }, { Cookie: cookie })).status, 503);
   assert.equal(bootstrap.daily.day, bootstrap.calendarToday);
   assert.equal((await fetch(url("/api/mcp-status"))).status, 401);
   assert.doesNotMatch(dashboard, /class="masthead"/);
@@ -535,14 +538,14 @@ try {
   const first = await writeMcpMeal("log_meal", {
     day: drinkDay, time: "19:00", name: "Drinks with dinner", category: "drinks",
     idempotencyKey: "smoke-alcohol-free",
-    items: ["Heineken 0.0% lager", "Ginger beer", "Red wine sauce", "Virgin mojito"].map((name) => ({ name })),
+    items: ["Heineken 0.0% lager", "Ginger beer", "Red wine sauce", "Virgin mojito", "Pint of milk"].map((name) => ({ name })),
   });
   assert.equal(first.alcoholLogged, false);
   assert.equal((await readStreak(drinkDay)).selectedDrink, false);
 
   const append = { id: first.meal.id, appendItems: [{ name: "Guinness stout" }, { name: "Glass of red wine" }], idempotencyKey: "smoke-alcohol-append" };
   assert.equal((await writeMcpMeal("update_meal", append)).alcoholLogged, true);
-  assert.equal((await writeMcpMeal("update_meal", append)).meal.items.length, 6);
+  assert.equal((await writeMcpMeal("update_meal", append)).meal.items.length, 7);
   const drank = await readStreak(drinkDay);
   assert.equal(drank.lastDrink, drinkDay);
   assert.equal(drank.selectedDrink, true);
@@ -550,8 +553,8 @@ try {
   assert.equal((await readStreak(drinkDay, memberCookie)).selectedDrink, null);
 
   const second = await writeMcpMeal("log_meal", {
-    day: movedDay, time: "18:00", name: "Pint of beer", category: "drinks",
-    items: [{ name: "Pint of lager", calories: 190 }],
+    day: movedDay, time: "18:00", name: "A pint", category: "drinks",
+    items: [{ name: "A pint", calories: 190 }],
   });
   assert.equal(second.alcoholLogged, true);
   assert.equal((await readStreak(movedDay)).selectedDrink, true);
