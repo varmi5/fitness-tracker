@@ -12,6 +12,8 @@ import {
   buildGoogleNutritionLogDataPoint,
   buildGoogleWeightDataPoint,
   disconnectGoogle,
+  fetchHeartRateSamples,
+  fetchStepIntervals,
   parseGoogleHeartRate,
   parseGoogleRecovery,
   parseGoogleRollup,
@@ -35,6 +37,41 @@ import * as schema from "../lib/schema";
 
 const pg = new PGlite();
 const db = drizzle(pg, { schema });
+
+test("Google timestamp filters cover local midnights and clock changes", async (t) => {
+  const grant = { accessToken: "test", refreshToken: "test", expiresAt: 0, scopes: [] };
+  const windows = [
+    { zone: "Asia/Kolkata", day: "2026-07-01", next: "2026-07-02", start: "2026-06-30T18:30:00.000Z", end: "2026-07-01T18:30:00.000Z" },
+    { zone: "America/New_York", day: "2026-07-01", next: "2026-07-02", start: "2026-07-01T04:00:00.000Z", end: "2026-07-02T04:00:00.000Z" },
+    { zone: "Europe/London", day: "2026-10-25", next: "2026-10-26", start: "2026-10-24T23:00:00.000Z", end: "2026-10-26T00:00:00.000Z" },
+    { zone: "America/Santiago", day: "2026-09-05", next: "2026-09-06", start: "2026-09-05T04:00:00.000Z", end: "2026-09-06T04:00:00.000Z" },
+  ];
+  for (const { zone, day, next, start, end } of windows) {
+    await t.test(zone, async (t) => {
+      const endMinusMinute = new Date(Date.parse(end) - 60_000).toISOString();
+      const calls = t.mock.method(globalThis, "fetch", async (input: URL) => {
+        const filter = input.searchParams.get("filter");
+        if (input.pathname.includes("/steps/")) {
+          assert.equal(filter, `steps.interval.start_time >= "${start}" AND steps.interval.start_time < "${end}"`);
+          return Response.json({ dataPoints: [{ steps: { interval: { startTime: endMinusMinute, endTime: end }, count: 20 } }] });
+        }
+        if (filter?.includes("physical_time")) {
+          assert.equal(filter, `heart_rate.sample_time.physical_time >= "${start}" AND heart_rate.sample_time.physical_time < "${end}"`);
+          return new Response(null, { status: 400 });
+        }
+        assert.equal(filter, `heart_rate.sample_time >= "${start}" AND heart_rate.sample_time < "${end}"`);
+        return Response.json({ dataPoints: [start, endMinusMinute, end].map(physicalTime => ({
+          heartRate: { sampleTime: { physicalTime }, beatsPerMinute: 72 },
+        })) });
+      });
+      const heart = await fetchHeartRateSamples(grant, day, next, zone);
+      assert.deepEqual(heart.samples.map(s => [s.recordedAt, s.day]), [[start, day], [endMinusMinute, day]]);
+      const steps = await fetchStepIntervals(grant, day, next, zone);
+      assert.deepEqual(steps.map(s => [s.startTime, s.day]), [[endMinusMinute, day]]);
+      assert.equal(calls.mock.callCount(), 3);
+    });
+  }
+});
 
 before(async () => {
   const migrations = (await readdir("migrations")).filter((f) => f.endsWith(".sql")).sort();
