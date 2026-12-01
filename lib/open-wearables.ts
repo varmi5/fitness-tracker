@@ -29,7 +29,7 @@ import {
 } from "./schema";
 import { saveSleepSession } from "./sleep-session-data";
 import { strainData } from "./strain-data";
-import { formatSourceLabel } from "./source-priority";
+import { DEFAULT_ENERGY_PRIORITY, formatSourceLabel, pickSourceRow } from "./source-priority";
 
 const OPEN_WEARABLES_PROVIDER = "open_wearables";
 
@@ -165,6 +165,25 @@ function num(v: unknown): number | null {
 
 function intOrNull(v: unknown): number | null {
   return typeof v === "number" && Number.isFinite(v) ? Math.round(v) : null;
+}
+
+async function fetchDatedWeights(encUser: string, from: string, endIso: string) {
+  const startIso = `${addDays(from, -1)}T00:00:00Z`;
+  const query = new URLSearchParams({ start_time: startIso, end_time: endIso, types: "weight", limit: "1000" });
+  const samples: Record<string, unknown>[] = [];
+  const seen = new Set<string>();
+  for (;;) {
+    const res = await owFetch<{ data?: Record<string, unknown>[]; pagination?: { next_cursor?: string } }>(
+      `/api/v1/users/${encUser}/timeseries?${query}`,
+    );
+    if (!res.ok) break;
+    samples.push(...unwrapItems<Record<string, unknown>>(res.data));
+    const cursor = res.data?.pagination?.next_cursor;
+    if (!cursor || seen.has(cursor)) break;
+    seen.add(cursor);
+    query.set("cursor", cursor);
+  }
+  return samples;
 }
 
 export interface OpenWearablesIntegrationStatus {
@@ -416,6 +435,7 @@ async function runOpenWearablesSync(
       sleepEventsRes,
       hrRes,
       stepsTsRes,
+      weightItems,
     ] = await Promise.all([
       owFetch(`/api/v1/users/${encUser}/connections`),
       owFetch(`/api/v1/users/${encUser}/summaries/activity?${qsDates}`),
@@ -430,6 +450,7 @@ async function runOpenWearablesSync(
       owFetch(
         `/api/v1/users/${encUser}/timeseries?start_time=${encodeURIComponent(startIso)}&end_time=${encodeURIComponent(endIso)}&types=steps&filter_by_priority=true&limit=100`,
       ).catch(() => ({ ok: false, status: 404, data: null })),
+      fetchDatedWeights(encUser, from, endIso).catch(() => []),
     ]);
 
     if (!connRes.ok && connRes.status === 404) {
@@ -470,10 +491,24 @@ async function runOpenWearablesSync(
       bodyObj?.slow_changing && typeof bodyObj.slow_changing === "object"
         ? (bodyObj.slow_changing as Record<string, unknown>)
         : null;
-    const bodyWeightKg = num(slowChanging?.weight_kg);
     const bodyHeightCm = num(slowChanging?.height_cm);
     const bodyFatPct = num(slowChanging?.body_fat_percent);
     const bodySource = bodyObj ? extractSource(bodyObj) : null;
+
+    // The body summary returns the latest weight without a date. Only import timestamped weigh-ins.
+    const weightsByDay = new Map<string, Map<EnergySource, { source: EnergySource; weightKg: number; timestamp: number }>>();
+    for (const item of weightItems) {
+      if (item.type !== "weight") continue;
+      const timestamp = typeof item.timestamp === "string" ? Date.parse(item.timestamp) : NaN;
+      const weightKg = num(item.value);
+      if (!Number.isFinite(timestamp) || weightKg == null || weightKg <= 0 || weightKg > 500) continue;
+      const day = localDay(new Date(timestamp), tz);
+      const source = extractSource(item);
+      if (day < from || day > to || (hasDirectGoogle && source === "google")) continue;
+      const bySource = weightsByDay.get(day) ?? new Map();
+      if (timestamp > (bySource.get(source)?.timestamp ?? -Infinity)) bySource.set(source, { source, weightKg, timestamp });
+      weightsByDay.set(day, bySource);
+    }
 
     let syncedDays = 0;
     let syncedSleepDays = 0;
@@ -515,7 +550,6 @@ async function runOpenWearablesSync(
           activeZoneMinutes: azm,
           distanceMeters: num(item.distance_meters),
           floors: intOrNull(item.floors_climbed),
-          weightKg: day === to && bodySource === source ? bodyWeightKg : null,
           complete: day < today && totalKcal != null,
         });
 
@@ -531,22 +565,27 @@ async function runOpenWearablesSync(
               activeZoneMinutes: valid.activeZoneMinutes ?? null,
               distanceMeters: valid.distanceMeters ?? null,
               floors: valid.floors ?? null,
-              ...(valid.weightKg != null ? { weightKg: valid.weightKg } : {}),
               complete: valid.complete,
               syncedAt: new Date(),
             },
           });
 
-        if (valid.weightKg != null) {
-          await upsertSyncedWeight(tx, userId, day, valid.weightKg, `Synced from ${formatSourceLabel(source)}`);
-        }
         touchedDays.add(day);
         syncedDays += 1;
       }
 
-      // If body weight arrived for a source without an activity row today, still log weight safely
-      if (bodyWeightKg != null && bodySource && !(hasDirectGoogle && bodySource === "google")) {
-        await upsertSyncedWeight(tx, userId, to, bodyWeightKg, `Synced from ${formatSourceLabel(bodySource)}`);
+      for (const [day, weights] of weightsByDay) {
+        const bySource = [...weights.values()];
+        for (const { source, weightKg } of bySource) {
+          await tx.insert(dailyEnergy)
+            .values({ userId, day, source, weightKg, syncedAt: new Date() })
+            .onConflictDoUpdate({
+              target: [dailyEnergy.userId, dailyEnergy.source, dailyEnergy.day],
+              set: { weightKg },
+            });
+        }
+        const preferred = pickSourceRow(bySource, settings.sourceSettings?.weight, DEFAULT_ENERGY_PRIORITY, () => true);
+        if (preferred) await upsertSyncedWeight(tx, userId, day, preferred.weightKg, `Synced from ${formatSourceLabel(preferred.source)}`);
       }
 
       if (bodyHeightCm != null && bodyHeightCm > 50 && bodyHeightCm < 280) {
@@ -841,7 +880,7 @@ async function runOpenWearablesSync(
       }
       syncedStepIntervals = stepBatch.length;
 
-      const isConnected = linked.status === "connected" || providersList.length > 0 || syncedDays > 0 || syncedWorkouts > 0 || syncedSleepDays > 0 || syncedStepIntervals > 0 || hrItems.length > 0;
+      const isConnected = linked.status === "connected" || providersList.length > 0 || syncedDays > 0 || syncedWorkouts > 0 || syncedSleepDays > 0 || syncedStepIntervals > 0 || hrItems.length > 0 || weightsByDay.size > 0;
       const label = providersList.length > 0 ? providersList.map(formatSourceLabel).join(", ") : isConnected ? "Open Wearables linked" : "Awaiting device link";
 
       await tx

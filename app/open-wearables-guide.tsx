@@ -224,11 +224,14 @@ export function OpenWearablesGuide({
                 <strong>Connect and sync</strong>
                 <ol className="ow-steps-list">
                   <li>In Open Wearables, paste your Host URL and code, then tap <strong>Connect</strong>.</li>
-                  <li>Allow access to {apple ? "Apple Health" : "Health Connect or Samsung Health"} and tap <strong>Start Sync</strong>.</li>
+                  {apple ? <>
+                    <li>In the Apple Health permission screen, tap <strong>Allow All</strong> and confirm if prompted.</li>
+                    <li>Back in Open Wearables, tap <strong>Sync Data</strong>.</li>
+                  </> : <li>Allow access to Health Connect or Samsung Health and tap <strong>Start Sync</strong>.</li>}
                   <li>Return to FitnessTrackr and refresh to check your data.</li>
                 </ol>
                 {apple && <p className="ow-detail">Fitbit Air syncs separately through Google Health.</p>}
-                <button type="button" className="unlock-btn" onClick={() => advanceTo(steps.length)}>I started sync</button>
+                <button type="button" className="unlock-btn" onClick={() => advanceTo(steps.length)}>{apple ? "I tapped Sync Data" : "I started sync"}</button>
                 <button type="button" className="secondary compact ow-regenerate" onClick={() => advanceTo(2)}>Back to pairing code</button>
               </>
             )}

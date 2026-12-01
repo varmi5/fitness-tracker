@@ -18,6 +18,7 @@ import {
   verifySvixSignature,
 } from "../lib/open-wearables";
 import * as schema from "../lib/schema";
+import { trackerData } from "../lib/tracker-data";
 import {
   dedupeWorkoutsAcrossSources,
   pickDailyEnergyRow,
@@ -297,6 +298,16 @@ test("syncOpenWearables ingests Apple Health + Garmin safely, isolates users, sk
         slow_changing: { weight_kg: 74.6, height_cm: 178, body_fat_percent: 14.5 },
       });
     }
+    if (url.includes("types=weight")) {
+      const sample = (timestamp: string, value: number) => ({ type: "weight", timestamp, value, unit: "kg", source: { provider: "apple_health" } });
+      if (new URL(url).searchParams.get("cursor") === "page-2") {
+        return Response.json({ data: [sample("2026-11-24T06:00:00Z", 73.6)] });
+      }
+      return Response.json({
+        data: [sample("2026-11-24T10:00:00Z", 72.4)],
+        pagination: { next_cursor: "page-2" },
+      });
+    }
     if (url.includes("/events/workouts")) {
       return Response.json({
         data: [
@@ -374,6 +385,15 @@ test("syncOpenWearables ingests Apple Health + Garmin safely, isolates users, sk
     const energyRows = await db.select().from(schema.dailyEnergy).where(eq(schema.dailyEnergy.userId, "OW-1"));
     assert.equal(energyRows.length, 1);
     assert.equal(energyRows[0].source, "apple");
+    assert.equal(energyRows[0].weightKg, 72.4);
+    await syncOpenWearables(typedDb, "OW-1", { from: "2026-11-25", to: "2026-11-25" });
+    const measurements = await db.select().from(schema.measurement).where(eq(schema.measurement.userId, "OW-1"));
+    assert.deepEqual(measurements.map(({ date, value }) => ({ date, value })), [{ date: "2026-11-24", value: 72.4 }]);
+    await trackerData(typedDb, "OW-1").saveLog({ date: "2026-11-24", values: [{ key: "weight", value: 72.8 }] });
+    await syncOpenWearables(typedDb, "OW-1", { from: "2026-11-24", to: "2026-11-24" });
+    const [manualWeight] = await db.select().from(schema.measurement).where(eq(schema.measurement.userId, "OW-1"));
+    assert.equal(manualWeight.value, 72.8);
+    assert.equal(manualWeight.note, "");
 
     // Strain computation succeeds against synced Open Wearables workout
     const dayStrain = await strainData(typedDb, "OW-1").computeDay("2026-11-24");
