@@ -3,6 +3,9 @@ import { headers } from "next/headers";
 import { ArrowLeft } from "lucide-react";
 import { feedbackAreas, feedbackInbox, feedbackUser, recentFeedback, type FeedbackStatus } from "../../lib/feedback";
 import { feedbackIntegrations } from "../../lib/feedback-integrations";
+import { googleAccessQueue } from "../../lib/google-early-access";
+import { getDatabase } from "../../lib/runtime";
+import { GoogleAccessQueue } from "./google-access-queue";
 import { getInstanceConfig } from "../../lib/instance-config";
 import { FeedbackForm, FeedbackState, TriageActions } from "./feedback-client";
 import "./support.css";
@@ -24,9 +27,10 @@ export default async function Support({ searchParams }: {
     ? params.status : "all";
   const requestedPage = Number(params.page);
   const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 && requestedPage <= 10_000 ? requestedPage : 1;
-  const [history, inbox] = await Promise.all([
+  const [history, inbox, access] = await Promise.all([
     viewer ? recentFeedback(viewer.id) : [],
     owner ? feedbackInbox(kind, status, page) : [],
+    owner ? googleAccessQueue(getDatabase()) : [],
   ]);
   const integrations = owner ? feedbackIntegrations() : null;
   const inboxUrl = (tab: "bugs" | "features", state = status, index = 1) =>
@@ -39,7 +43,7 @@ export default async function Support({ searchParams }: {
         <a href={viewer ? "/?tab=Settings" : "/"} className="support-back">
           <ArrowLeft size={17} aria-hidden="true" /> {viewer ? "Settings" : "FitnessTrackr"}
         </a>
-        {owner && <a href="#inbox">Feedback inbox</a>}
+        {owner && <div className="support-actions"><a href="#inbox">Feedback inbox</a><a href="#google-access">Google Health access</a></div>}
       </header>
 
       <section className="support-section" aria-labelledby="support-title">
@@ -72,6 +76,8 @@ export default async function Support({ searchParams }: {
           </ul>
         </section>
       )}
+
+      {owner && <GoogleAccessQueue initial={access} asOf={Date.now()} />}
 
       {integrations && (
         <section id="inbox" className="support-section support-inbox" aria-labelledby="support-inbox">

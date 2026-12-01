@@ -145,3 +145,8 @@
   .support-types svg { width: .9rem; }
   .support-actions { align-items: stretch; flex-direction: column; }
 }
+
+.google-access-rows li { align-items: start; }
+.google-access-rows .support-actions { justify-content: flex-end; }
+.google-access-rows .support-checkbox { min-height: 2rem; }
+.support-actions button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }

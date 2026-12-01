@@ -1,12 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
-import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, lte, or, sql } from "drizzle-orm";
 import webpush from "web-push";
 import { z } from "zod";
 import type { AuthDatabase } from "./auth";
-import { seal, unseal } from "./google-health";
+import { GOOGLE_RECONNECT_REQUIRED, seal, unseal } from "./google-health";
 import { localDay, localTime } from "./nutrition-model";
 import { loadStreaks } from "./streaks";
-import { nutritionPreference, pushSubscription, reminderDelivery, reminderPreference } from "./schema";
+import { googleAccessNotice, googleAccessRequest, healthIntegration, nutritionPreference, pushSubscription, reminderDelivery, reminderPreference } from "./schema";
 
 const reminderTime = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
 export const streakReminderInput = z.object({ enabled: z.boolean(), time: reminderTime });
@@ -64,6 +64,89 @@ function streakMessage({ foodDays, alcoholFreeDays }: Awaited<ReturnType<typeof 
   return counts ? `${counts}. Keep it going!` : "Log food or add an alcohol check-in to start a streak.";
 }
 
+function sendDeviceNotification(
+  device: typeof pushSubscription.$inferSelect,
+  payload: { title: string; body: string; url: string; tag: string },
+  send: typeof webpush.sendNotification,
+) {
+  const subscription = subscriptionInput.parse(unseal(device.credential, device.userId, encryptionKey()));
+  const supportEmail = process.env.APP_SUPPORT_EMAIL?.trim();
+  return send(subscription, JSON.stringify(payload), {
+    vapidDetails: {
+      subject: process.env.VAPID_SUBJECT?.trim() || (supportEmail ? `mailto:${supportEmail}` : "mailto:admin@localhost"),
+      publicKey: process.env.VAPID_PUBLIC_KEY!,
+      privateKey: process.env.VAPID_PRIVATE_KEY!,
+    },
+    TTL: 3600, timeout: 8000, urgency: "normal",
+  });
+}
+
+async function googleNoticeIsCurrent(db: AuthDatabase, notice: typeof googleAccessNotice.$inferSelect) {
+  const linked = await db.select({ id: healthIntegration.connectionId, status: healthIntegration.status }).from(healthIntegration)
+    .where(and(eq(healthIntegration.userId, notice.userId), eq(healthIntegration.provider, "google")));
+  if (notice.kind === "reconnect") {
+    return linked[0]?.status === GOOGLE_RECONNECT_REQUIRED && notice.eventKey === `reconnect:${linked[0].id}`;
+  }
+  if (linked.length) return false;
+  const [request] = await db.select({ revision: googleAccessRequest.revision, status: googleAccessRequest.status })
+    .from(googleAccessRequest).where(eq(googleAccessRequest.userId, notice.userId));
+  return request?.status === "approved" && notice.eventKey === `approved:${request.revision}`;
+}
+
+export async function processGoogleAccessNotices(db: AuthDatabase, now = new Date(), send = webpush.sendNotification) {
+  if (!pushConfigured()) return { sent: 0 };
+  const ready = and(isNull(googleAccessNotice.attemptedAt), lte(googleAccessNotice.nextAttemptAt, now),
+    or(isNull(googleAccessNotice.leaseUntil), lte(googleAccessNotice.leaseUntil, now)));
+  const pending = await db.select().from(googleAccessNotice).where(ready).orderBy(asc(googleAccessNotice.nextAttemptAt)).limit(20);
+  let sent = 0;
+  for (const notice of pending) {
+    const own = and(eq(googleAccessNotice.userId, notice.userId), eq(googleAccessNotice.eventKey, notice.eventKey));
+    const leaseUntil = new Date(Date.now() + 120000);
+    const [claimed] = await db.update(googleAccessNotice).set({ leaseUntil }).where(and(own, ready)).returning();
+    if (!claimed) continue;
+    const claim = and(own, eq(googleAccessNotice.leaseUntil, leaseUntil));
+    const [optIn] = await db.select({ userId: reminderPreference.userId }).from(reminderPreference).where(and(
+      eq(reminderPreference.userId, notice.userId), or(eq(reminderPreference.enabled, true), eq(reminderPreference.streakEnabled, true)),
+    ));
+    let delivered = false;
+    let retry = false;
+    if (optIn && await googleNoticeIsCurrent(db, notice)) {
+      const devices = await db.select().from(pushSubscription).where(eq(pushSubscription.userId, notice.userId)).limit(8);
+      for (const device of devices) {
+        const current = await db.select().from(pushSubscription).where(and(eq(pushSubscription.id, device.id), eq(pushSubscription.userId, notice.userId)));
+        if (!current[0]) continue;
+        try {
+          await sendDeviceNotification(current[0], {
+            title: notice.kind === "approved" ? "Google Health access is ready" : "Reconnect Google Health",
+            body: notice.kind === "approved" ? "Open FitnessTrackr to connect your approved Google account." : "Sign in again to resume wearable sync.",
+            url: "/?tab=Settings&integration=google", tag: `google-access-${notice.eventKey}`,
+          }, send);
+          delivered = true;
+          break;
+        } catch (error) {
+          const status = (error as { statusCode?: number }).statusCode;
+          if (status === 404 || status === 410) {
+            await db.delete(pushSubscription).where(and(eq(pushSubscription.id, device.id), eq(pushSubscription.userId, notice.userId)));
+          } else {
+            retry = true;
+          }
+        }
+      }
+    }
+    if (delivered) sent++;
+    if (!delivered && retry && notice.attempts < 3) {
+      await db.update(googleAccessNotice).set({
+        leaseUntil: null, attempts: notice.attempts + 1, nextAttemptAt: new Date(now.getTime() + 300000),
+      }).where(claim);
+    } else {
+      await db.update(googleAccessNotice).set({
+        leaseUntil: null, attemptedAt: now, deliveredAt: delivered ? now : null,
+      }).where(claim);
+    }
+  }
+  return { sent };
+}
+
 export async function processReminders(db: AuthDatabase, now = new Date(), send = webpush.sendNotification) {
   if (!pushConfigured()) return { sent: 0 };
   const preferences = await db.select({
@@ -100,17 +183,13 @@ export async function processReminders(db: AuthDatabase, now = new Date(), send 
         : enabled?.enabled && (enabled.times as string[]).includes(time);
       if (!current || !active) continue;
       try {
-        const subscription = subscriptionInput.parse(unseal(current.credential, pref.userId, encryptionKey()));
-        const supportEmail = process.env.APP_SUPPORT_EMAIL?.trim();
         if (kind === "streak") streak ??= streakMessage(await loadStreaks(db, pref.userId, day));
-        await send(subscription, JSON.stringify({
+        await sendDeviceNotification(current, {
           title: kind === "streak" ? "Your FitnessTrackr streaks" : "FitnessTrackr",
           body: kind === "streak" ? streak : "Ready to log a meal? Open your diary when you have a moment.",
           url: "/?tab=Nutrition",
           tag: kind === "streak" ? `streak-reminder-${day}` : `meal-reminder-${day}-${time}`,
-        }), {
-          vapidDetails: { subject: process.env.VAPID_SUBJECT?.trim() || (supportEmail ? `mailto:${supportEmail}` : "mailto:admin@localhost"), publicKey: process.env.VAPID_PUBLIC_KEY!, privateKey: process.env.VAPID_PRIVATE_KEY! }, TTL: 3600, timeout: 8000, urgency: "normal",
-        });
+        }, send);
         await db.update(reminderDelivery).set({ state: "sent", leasedUntil: null }).where(own);
         sent++;
       } catch (error) {

@@ -54,6 +54,7 @@ import {
   sleepGoal,
   dailyWorkout,
   dailyStrain,
+  googleAccessRequest,
   healthIntegration,
   idempotencyRecord,
   meal,
@@ -1336,11 +1337,15 @@ export function nutritionData(db: AuthDatabase, userId: string) {
       db.select().from(sleepSession).where(eq(sleepSession.userId, userId)),
       db.select().from(sleepGoal).where(eq(sleepGoal.userId, userId)).orderBy(asc(sleepGoal.effectiveFrom)),
     ]);
-    const [recoveryRows, workoutRows, alcoholCheckins] = await Promise.all([
+    const [recoveryRows, workoutRows, alcoholCheckins, [googleAccess]] = await Promise.all([
       db.select().from(dailyRecovery).where(eq(dailyRecovery.userId, userId)).orderBy(desc(dailyRecovery.day)),
       db.select().from(dailyWorkout).where(eq(dailyWorkout.userId, userId)).orderBy(desc(dailyWorkout.day), asc(dailyWorkout.startTime)),
       db.select({ day: alcoholCheckin.day, drank: alcoholCheckin.drank }).from(alcoholCheckin)
         .where(eq(alcoholCheckin.userId, userId)).orderBy(desc(alcoholCheckin.day)),
+      db.select({
+        email: googleAccessRequest.googleEmail, status: googleAccessRequest.status,
+        requestedAt: googleAccessRequest.requestedAt, approvedAt: googleAccessRequest.approvedAt,
+      }).from(googleAccessRequest).where(eq(googleAccessRequest.userId, userId)),
     ]);
     const rawPref = prefs[0];
     const resolvedTracking = rawPref
@@ -1377,6 +1382,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
       dailyRecovery: recoveryRows.map(mapRecoveryRow),
       dailyWorkout: workoutRows.map(mapWorkoutRow),
       alcoholCheckins,
+      googleHealthAccess: googleAccess ?? null,
     };
   }
 
@@ -1784,6 +1790,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
         'sleep', (SELECT json_build_object('n', count(*)::int, 'd', max(day)::text, 'm', max(synced_at)::text) FROM daily_sleep WHERE user_id = ${userId}),
         'recovery', (SELECT json_build_object('n', count(*)::int, 'd', max(day)::text, 'm', max(synced_at)::text) FROM daily_recovery WHERE user_id = ${userId}),
         'workouts', (SELECT json_build_object('n', count(*)::int, 'd', max(day)::text, 'm', max(synced_at)::text) FROM daily_workout WHERE user_id = ${userId}),
+        'googleAccess', (SELECT json_build_object('status', status, 'revision', revision) FROM google_access_request WHERE user_id = ${userId}),
         'health', (SELECT json_object_agg(provider, json_build_object('s', status, 'a', account_label, 'm', last_sync::text, 'e', last_error) ORDER BY provider) FROM health_integration WHERE user_id = ${userId}),
         'hevy', (SELECT json_build_object('n', count(*)::int, 'm', max(synced_at)::text) FROM hevy_workout WHERE user_id = ${userId}),
         'audit', (SELECT json_build_object('n', count(*)::int, 'm', max(created_at)::text) FROM mcp_audit WHERE user_id = ${userId}),

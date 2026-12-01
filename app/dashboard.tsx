@@ -255,7 +255,8 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
   const [busy, setBusy] = useState(false);
   const [googleSyncPct, setGoogleSyncPct] = useState<number | null>(null);
   const googleSyncLock = useRef(false);
-  const [toast, setToast] = useState<{ id: number; text: string; kind: "success" | "error" | "info" } | null>(null);
+  const googleCanSync = google.connected && google.status !== "reconnect_required";
+  const [toast, setToast] = useState<{ id: number; text: string; kind: "success" | "error" | "info"; googleInvite?: boolean } | null>(null);
   const toastSeq = useRef(0);
 
   const [composerOpen, setComposerOpen] = useState(false);
@@ -282,7 +283,7 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
   const [trendsMetric, setTrendsMetric] = useState<TrendMetricKind | null>(null);
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [dataSourcesOpen, setDataSourcesOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState<false | "profile" | "notifications">(false);
+  const [settingsOpen, setSettingsOpen] = useState<false | "profile" | "notifications" | "google">(false);
   const [onboardingOpen, setOnboardingOpen] = useState(Boolean(initial.settings.needsOnboarding));
   const [onboardingInitialStep, setOnboardingInitialStep] = useState(1);
   const [bodySubPage, setBodySubPage] = useState<"physique" | null>(null);
@@ -322,7 +323,7 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
   }, [initial, savedAt]);
 
   useEffect(() => {
-    if (!google.connected || (!google.mealSync?.pending && !google.mealSync?.failed)) return;
+    if (!googleCanSync || (!google.mealSync?.pending && !google.mealSync?.failed)) return;
     const controller = new AbortController();
     const timer = setInterval(() => {
       if (document.visibilityState !== "visible") return;
@@ -337,7 +338,7 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
       clearInterval(timer);
       controller.abort();
     };
-  }, [google.connected, google.mealSync?.pending, google.mealSync?.failed]);
+  }, [googleCanSync, google.mealSync?.pending, google.mealSync?.failed]);
 
   // Observe pairing on return from the mobile app, without issuing another invitation.
   useEffect(() => {
@@ -370,7 +371,7 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
   // Intelligent background sync: morning rollover + 15m stale freshness check (respects autoSyncEnabled)
   useEffect(() => {
     if (settings.autoSyncEnabled === false) return;
-    if (!google.connected && !openWearables?.connected && !hevy?.connected) return;
+    if (!googleCanSync && !openWearables?.connected && !hevy?.connected) return;
     let active = true;
     let running = false;
 
@@ -388,10 +389,10 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
       const minGap = isAppOpen || dayChanged ? 0 : FRESHNESS_MS;
       if (!isAppOpen && !dayChanged && now - lastAutoSyncRef.current < minGap) return;
 
-      const isInitialGoogleSync = google.connected && !google.lastSync;
+      const isInitialGoogleSync = googleCanSync && !google.lastSync;
       const isInitialOwSync = Boolean(openWearables?.connected && !openWearables.lastSync);
       const shouldSyncGoogle =
-        google.connected &&
+        googleCanSync &&
         !googleSyncLock.current &&
         (isInitialGoogleSync || dayChanged || isStale(google.lastSync, FRESHNESS_MS));
       const shouldSyncOw =
@@ -427,11 +428,11 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
               body: JSON.stringify({ from: hotFrom, to: todayRef.current }),
               cache: "no-store",
             })
-              .then(async (res) => (res.ok ? res.json() : null))
-              .then((payload) => {
+              .then(async (res) => {
+                const payload = await res.json();
                 if (payload?.status && active) setGoogle(payload.status);
                 if (showInitialProgress && active) setGoogleSyncPct(82);
-                return Boolean(payload);
+                return res.ok;
               })
               .catch(() => false),
           );
@@ -501,7 +502,7 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVis);
     };
-  }, [settings.autoSyncEnabled, google.connected, openWearables?.connected, hevy?.connected, today]);
+  }, [settings.autoSyncEnabled, googleCanSync, openWearables?.connected, hevy?.connected, today]);
 
   function showToast(text: string, kind?: "success" | "error" | "info") {
     if (!text) {
@@ -515,7 +516,7 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
   }
 
   useEffect(() => {
-    if (!toast || toast.kind === "error") return;
+    if (!toast || toast.kind === "error" || toast.googleInvite) return;
     const timer = window.setTimeout(() => {
       setToast((current) => (current?.id === toast.id ? null : current));
     }, 3000);
@@ -557,7 +558,9 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
 
     const reqTab = params.get("tab");
     if (reqTab === "Settings") {
-      setSettingsOpen("profile");
+      const openGoogle = params.get("integration") === "google";
+      if (openGoogle) setOnboardingOpen(false);
+      setSettingsOpen(openGoogle ? "google" : "profile");
     } else if (reqTab === "Measurements" || reqTab === "Body") {
       setTab("Body");
     } else if (reqTab === "Home" || reqTab === "Today") {
@@ -1192,6 +1195,26 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
     );
   }
 
+  useEffect(() => {
+    if (onboardingOpen || settingsOpen || !google.available || google.connected || openWearables?.connected ||
+        google.access?.mode !== "invite-only" || google.access.status !== null) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void fetch("/api/integrations/google/access", {
+        method: "POST", signal: controller.signal, headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "invite-notice" }),
+      })
+        .then((res) => res.ok ? res.json() : null)
+        .then((result) => {
+          if (result?.show && !controller.signal.aborted) {
+            toastSeq.current += 1;
+            setToast({ id: toastSeq.current, kind: "info", text: "Google Health and Fitbit early access is open.", googleInvite: true });
+          }
+        }).catch(() => undefined);
+    }, 800);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [onboardingOpen, settingsOpen, google.available, google.connected, google.access?.mode, google.access?.status, openWearables?.connected]);
+
   async function syncGoogle(days = 14) {
     if (googleSyncLock.current) return;
     googleSyncLock.current = true;
@@ -1209,8 +1232,8 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
       });
       window.clearInterval(ticker);
       const payload = await res.json();
-      if (!res.ok) throw new Error(payload.message ?? "Google sync failed.");
       if (payload.status) setGoogle(payload.status);
+      if (!res.ok) throw new Error(payload.message ?? "Google sync failed.");
       setGoogleSyncPct(78);
       await fetch("/api/strain", {
         method: "POST",
@@ -1378,7 +1401,7 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
 
   async function syncConnectedWearables(days?: number) {
     const tasks: Promise<void>[] = [];
-    if (google.connected) tasks.push(syncGoogle(days ?? (google.lastSync ? 3 : 14)));
+    if (googleCanSync) tasks.push(syncGoogle(days ?? (google.lastSync ? 3 : 14)));
     if (openWearables?.connected) tasks.push(syncOpenWearables(days ?? (openWearables.lastSync ? 3 : 14)));
     await Promise.all(tasks);
   }
@@ -1437,7 +1460,10 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
           <span style={{ fontSize: ".9rem", letterSpacing: "-0.015em" }}>FitnessTrackr</span>
         </div>
         <div className="silk-topbar-actions">
-          {((isFitbitMode && google.connected) || openWearables?.connected) && (
+          {google.status === "reconnect_required" && (
+            <button type="button" className="sync-pill" onClick={() => setSettingsOpen("google")}>Reconnect Fitbit</button>
+          )}
+          {((isFitbitMode && googleCanSync) || openWearables?.connected) && (
             <button
               type="button"
               className={`secondary compact sync-pill-btn ${googleSyncPct != null ? "is-syncing" : ""}`}
@@ -1545,7 +1571,7 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
             onRecomputeDay={(d) => void recomputeStrainDay(d)}
             onImportHevy={importHevy}
             onSyncHevy={syncHevy}
-            onOpenSettings={() => setSettingsOpen("profile")}
+            onOpenSettings={() => setSettingsOpen("google")}
           />
         )}
 
@@ -1614,6 +1640,7 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
             </div>
             <SettingsView
               openNotifications={settingsOpen === "notifications"}
+              openGoogle={settingsOpen === "google"}
               today={today}
               day={homeDaily}
               pulse={pulseInsights}
@@ -1680,6 +1707,8 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
         <div className="toast-region" aria-live={toast.kind === "error" ? "assertive" : "polite"} aria-atomic="true">
           <div className={`feedback toast-${toast.kind}`} role={toast.kind === "error" ? "alert" : "status"}>
             <span className="toast-text">{toast.text}</span>
+            {toast.googleInvite && <button type="button" className="secondary compact"
+              onClick={() => { setToast(null); setSettingsOpen("google"); }}>Request early access</button>}
             <button type="button" className="toast-dismiss" aria-label="Dismiss notification" onClick={() => setToast(null)}>
               ×
             </button>

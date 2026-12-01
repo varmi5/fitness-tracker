@@ -412,6 +412,31 @@ export const healthIntegration = pgTable("health_integration", {
   index("health_integration_provider_ext_user_idx").on(t.provider, t.externalUserId),
 ]);
 
+export const googleAccessRequest = pgTable("google_access_request", {
+  userId: text("user_id").primaryKey().references(() => user.id, { onDelete: "cascade" }),
+  revision: uuid().notNull().unique(),
+  googleEmail: text("google_email").notNull(),
+  status: text().$type<"pending" | "approved" | "revoked">().notNull().default("pending"),
+  requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
+  approvedAt: timestamp("approved_at", { withTimezone: true }),
+  approvedBy: text("approved_by").references(() => user.id, { onDelete: "set null" }),
+}, (t) => [index("google_access_request_queue_idx").on(t.status, t.requestedAt)]);
+
+export const googleAccessNotice = pgTable("google_access_notice", {
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  eventKey: text("event_key").notNull(),
+  kind: text().$type<"invite" | "approved" | "reconnect">().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  attemptedAt: timestamp("attempted_at", { withTimezone: true }),
+  deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+  nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),
+  leaseUntil: timestamp("lease_until", { withTimezone: true }),
+  attempts: integer().notNull().default(0),
+}, (t) => [
+  primaryKey({ columns: [t.userId, t.eventKey] }),
+  index("google_access_notice_pending_idx").on(t.nextAttemptAt).where(sql`${t.attemptedAt} IS NULL`),
+]);
+
 export const mcpAudit = pgTable("mcp_audit", {
   id: text().primaryKey(),
   userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),

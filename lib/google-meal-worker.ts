@@ -1,6 +1,6 @@
-import { and, asc, eq, inArray, isNull, lte, or } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, lte, notExists, or } from "drizzle-orm";
 import type { AuthDatabase } from "./auth";
-import { buildGoogleNutritionLogDataPoint, getFreshGrant } from "./google-health";
+import { buildGoogleNutritionLogDataPoint, getFreshGrant, GOOGLE_RECONNECT_REQUIRED } from "./google-health";
 import type { GoogleMealSnapshot } from "./google-sync-queue";
 import { googleMealSync, healthIntegration, meal, nutritionPreference } from "./schema";
 const nutritionScope = "https://www.googleapis.com/auth/googlehealth.nutrition.writeonly";
@@ -127,6 +127,10 @@ export async function processGoogleMeals(db: AuthDatabase, userId?: string, limi
     const job = await db.transaction(async (tx) => {
       const [row] = await tx.select().from(googleMealSync).where(and(
         inArray(googleMealSync.state, ["pending", "error"]), lte(googleMealSync.nextAttemptAt, new Date()),
+        notExists(tx.select({ userId: healthIntegration.userId }).from(healthIntegration).where(and(
+          eq(healthIntegration.userId, googleMealSync.userId), eq(healthIntegration.provider, "google"),
+          eq(healthIntegration.status, GOOGLE_RECONNECT_REQUIRED),
+        ))),
         or(isNull(googleMealSync.leasedUntil), lte(googleMealSync.leasedUntil, new Date())), userId ? eq(googleMealSync.userId, userId) : undefined,
       )).orderBy(asc(googleMealSync.nextAttemptAt)).limit(1).for("update", { skipLocked: true });
       if (!row) return null;

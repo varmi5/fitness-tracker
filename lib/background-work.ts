@@ -3,7 +3,7 @@ import { authConfigured, getDatabase } from "./runtime";
 import { googleConfigured, syncGoogleAllUsers } from "./google-health";
 import { processGoogleMeals } from "./google-meal-worker";
 import { hevyOAuthConfigured, syncHevyOAuth } from "./hevy";
-import { processReminders, pushConfigured } from "./reminders";
+import { processGoogleAccessNotices, processReminders, pushConfigured } from "./reminders";
 import * as schema from "./schema";
 
 const state = globalThis as typeof globalThis & {
@@ -63,7 +63,10 @@ export function startBackgroundWork() {
           await syncHevyOAuth(db, row.userId).catch(() => undefined);
         }
       }
-      if (pushConfigured()) await processReminders(db).catch(() => undefined);
+      if (pushConfigured()) {
+        await processReminders(db).catch(() => undefined);
+        await processGoogleAccessNotices(db).catch(() => undefined);
+      }
     } finally { running = false; }
   };
   state.__fitnessWorker = setInterval(() => void tick(), 15000);

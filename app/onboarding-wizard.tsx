@@ -1,5 +1,6 @@
 "use client";
 
+import { GoogleAccessPanel } from "./google-access-panel";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import {
   CheckCircle2,
@@ -215,26 +216,6 @@ export function OnboardingWizard({
       onClose();
     } finally {
       setSaving(false);
-    }
-  }
-
-  async function handleConnectGoogleBeforeRedirect(href: string) {
-    setSaving(true);
-    try {
-      await onNutritionAction(
-        {
-          action: "preferences",
-          data: {
-            trackingMode: "fitbit",
-            preferredEnergySource: "google",
-            timezone: timezone.trim() || settings.timezone,
-          },
-        },
-        "Fitbit / Google Health mode selected.",
-      );
-    } finally {
-      setSaving(false);
-      window.location.href = href;
     }
   }
 
@@ -503,23 +484,13 @@ export function OnboardingWizard({
                   </div>
                 </div>
                 {google.connected ? (
-                  <div className="pill teal-soft" style={{ justifySelf: "start" }}>
-                    <CheckCircle2 size={14} /> Connected{google.accountLabel ? ` · ${google.accountLabel}` : ""}
-                  </div>
-                ) : google.available ? (
-                  <button
-                    type="button"
-                    className="unlock-btn"
-                    disabled={saving || busy}
-                    onClick={() => void handleConnectGoogleBeforeRedirect("/api/integrations/google/connect?write=1&returnTo=onboarding-1")}
-                  >
-                    Connect Google Health
-                  </button>
-                ) : (
-                  <p style={{ fontSize: ".77rem", margin: 0 }}>
-                    Google OAuth isn’t enabled on this server yet — use Manual TDEE or Settings import instead.
-                  </p>
-                )}
+                  google.status === "reconnect_required"
+                    ? <a href={`/api/integrations/google/connect?returnTo=onboarding-1${google.canWriteNutrition || google.canWriteWeights ? "&write=1" : ""}`}
+                        className="unlock-btn">Reconnect Google Health</a>
+                    : <div className="pill teal-soft" style={{ justifySelf: "start" }}>
+                        <CheckCircle2 size={14} /> Connected{google.accountLabel ? ` · ${google.accountLabel}` : ""}
+                      </div>
+                ) : <GoogleAccessPanel google={google} connectHref="/api/integrations/google/connect?returnTo=onboarding-1" />}
               </div>
             )}
 

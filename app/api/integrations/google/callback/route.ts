@@ -15,7 +15,10 @@ export async function GET(request: Request) {
   const back = (params: Record<string, string>, returnTo?: OAuthReturnTo | null) => {
     const dest = new URL("/", reqOrigin);
     if (returnTo === "onboarding-1") dest.searchParams.set("onboarding", "1");
-    else dest.searchParams.set("tab", "Settings");
+    else {
+      dest.searchParams.set("tab", "Settings");
+      dest.searchParams.set("integration", "google");
+    }
     for (const [k, v] of Object.entries(params)) dest.searchParams.set(k, v);
     const res = NextResponse.redirect(dest);
     res.cookies.delete({ name: "fitness_google_oauth", path: "/api/integrations/google/callback" });
@@ -29,13 +32,10 @@ export async function GET(request: Request) {
   if (!session) return back({ google: "error", reason: "signed-out" });
 
   const url = new URL(request.url);
-  if (url.searchParams.get("error")) {
-    return back({ google: "error", reason: "cancelled" });
-  }
   const code = url.searchParams.get("code");
   const state = url.searchParams.get("state");
   const oauthCookie = (await cookies()).get("fitness_google_oauth")?.value;
-  if (!code || !state) {
+  if (!state) {
     return back({ google: "error", reason: "cancelled" });
   }
 
@@ -48,6 +48,11 @@ export async function GET(request: Request) {
     );
   }
   const returnTo = stateResult.data.returnTo;
+  if (url.searchParams.has("error") || !code) {
+    return back({ google: "error", reason: url.searchParams.get("error") === "access_denied"
+      ? "Google did not grant access. Choose your approved Google account or check its Google access settings."
+      : "cancelled" }, returnTo);
+  }
 
   try {
     const callback = new URL("/api/integrations/google/callback", reqOrigin).href;

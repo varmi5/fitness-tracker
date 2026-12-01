@@ -1,5 +1,6 @@
 "use client";
 
+import { canStartGoogleLink } from "./google-access-panel";
 import { useEffect, useState, type ChangeEvent } from "react";
 import { ArrowLeft, ChevronLeft, ChevronRight, RefreshCw, SlidersHorizontal, Upload } from "lucide-react";
 import { Area, AreaChart, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -712,13 +713,13 @@ export function TrainingView({
           <div className="unlock-overlay">
             <h3>Unlock Recovery Insights</h3>
             <p>Connect Google Health or a wearable in Settings to unlock Sleep, Resting HR, and HRV readiness.</p>
-            {google.available ? (
+            {canStartGoogleLink(google) ? (
               <a className="unlock-btn" href="/api/integrations/google/connect">
                 Connect Google Health
               </a>
             ) : (
               <button type="button" className="unlock-btn" onClick={() => onOpenSettings()}>
-                Configure in Settings
+                {google.available ? "Google Health access in Settings" : "Configure in Settings"}
               </button>
             )}
           </div>
@@ -801,13 +802,13 @@ export function TrainingView({
                 <div className="unlock-overlay">
                   <h3>Unlock Cardio Load</h3>
                   <p>Connect Google Health or a wearable in Settings to track heart-rate load.</p>
-                  {google.available ? (
+                  {canStartGoogleLink(google) ? (
                     <a className="unlock-btn" href="/api/integrations/google/connect">
                       Connect Google Health
                     </a>
                   ) : (
                     <button type="button" className="unlock-btn" onClick={() => onOpenSettings()}>
-                      Open Settings
+                      {google.available ? "Google Health access in Settings" : "Open Settings"}
                     </button>
                   )}
                 </div>

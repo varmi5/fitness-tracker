@@ -3,6 +3,7 @@
 import { clearBrowserCache } from "../lib/browser-cache";
 
 import { DataSourcesView } from "./data-sources-view";
+import { GoogleAccessPanel } from "./google-access-panel";
 import type { DailyNutritionView } from "../lib/nutrition-data";
 import type { PulseInsightsView } from "./types";
 import { ReminderSettings } from "./reminder-settings";
@@ -30,6 +31,7 @@ import {
 
 interface SettingsViewProps {
   openNotifications?: boolean;
+  openGoogle?: boolean;
   today: string;
   day?: DailyNutritionView;
   pulse?: PulseInsightsView | null;
@@ -66,6 +68,7 @@ interface SettingsViewProps {
 
 export function SettingsView({
   openNotifications,
+  openGoogle,
   today,
   day,
   pulse,
@@ -100,9 +103,13 @@ export function SettingsView({
   onMessage,
 }: SettingsViewProps) {
   const notifications = useRef<HTMLDetailsElement>(null);
+  const googlePanel = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     if (openNotifications) notifications.current?.scrollIntoView({ block: "start" });
   }, [openNotifications]);
+  useEffect(() => {
+    if (openGoogle) googlePanel.current?.scrollIntoView({ block: "start" });
+  }, [openGoogle]);
   const resolvedInitialMode: TrackingMode =
     settings.trackingMode ?? (settings.preferredEnergySource === "google" ? "fitbit" : "manual");
   const [targetCalories, setTargetCalories] = useState(String(settings.targetToday));
@@ -674,25 +681,18 @@ export function SettingsView({
       {/* Google Health / Fitbit Air Two-Way Integration & Saved File Importer */}
       <SettingsDropdown
         title="Google Health (Fitbit Air)"
-        subtitle="Two-way sync: TDEE, sleep, RHR, HRV, workouts, steps, meals & weights"
-        badge={
-          google.connected
-            ? trackingMode === "fitbit"
-              ? "Connected · Active"
-              : "Connected · Manual mode"
-            : google.available
-              ? "Ready to link"
-              : "Env vars not set"
-        }
-        badgeClass={google.connected ? (trackingMode === "fitbit" ? "teal-soft" : "amber-soft") : ""}
+        detailsRef={googlePanel}
+        defaultOpen={openGoogle}
+        subtitle="Activity, sleep, recovery and health data"
+        badge={google.status === "reconnect_required" ? "Reconnect needed"
+          : google.connected ? trackingMode === "fitbit" ? "Connected · Active" : "Connected · Manual mode"
+            : !google.available || google.access?.mode === "disabled" ? "Unavailable"
+              : google.access?.status === "approved" || google.access?.mode === "public" ? "Ready to connect"
+                : google.access?.status === "pending" ? "Request pending" : "Invite-only"}
+        badgeClass={google.status === "reconnect_required" ? "amber-soft" :
+          google.connected ? (trackingMode === "fitbit" ? "teal-soft" : "amber-soft") : ""}
       >
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: ".65rem", minWidth: 0 }}>
-          {!google.available && (
-            <p style={{ fontSize: ".82rem" }}>
-              Set <code>GOOGLE_HEALTH_CLIENT_ID</code>, <code>GOOGLE_HEALTH_CLIENT_SECRET</code>, and 64-hex{" "}
-              <code>FITNESS_INTEGRATION_KEY</code> in Coolify to enable live OAuth syncing. You can still import saved Google/Fitbit exports below anytime.
-            </p>
-          )}
           {google.connected && (
             <div style={{ display: "grid", gap: ".45rem", fontSize: ".82rem", color: "var(--muted)" }}>
               <div>
@@ -701,7 +701,7 @@ export function SettingsView({
                     Account: <strong style={{ color: "var(--text)" }}>{google.accountLabel}</strong> ·{" "}
                   </>
                 )}
-                Status: <strong style={{ color: "var(--text)" }}>{google.status}</strong> · Last sync:{" "}
+                Status: <strong style={{ color: "var(--text)" }}>{google.status === "reconnect_required" ? "Reconnect needed" : google.status}</strong> · Last sync:{" "}
                 <strong style={{ color: "var(--text)" }}>{fmtRelativeSync(google.lastSync)}</strong>
               </div>
               <div className="button-row">
@@ -722,26 +722,22 @@ export function SettingsView({
               {google.mealSync && <div aria-live="polite" role="status">
                 <p>Meal sync: {google.mealSync.pending} queued · {google.mealSync.failed} need attention · {google.mealSync.verified ?? 0} verified in Google</p>
                 {google.mealSync.lastVerifiedAt && <p>Last verified: {new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: settings.timezone }).format(new Date(google.mealSync.lastVerifiedAt))}</p>}
-                {google.mealSync.lastError && <p style={{ color: "var(--danger-fg)" }}>{google.mealSync.lastError} Use Sync Now to retry.</p>}
+                {google.mealSync.lastError && google.status !== "reconnect_required" && <p style={{ color: "var(--danger-fg)" }}>{google.mealSync.lastError} Use Sync Now to retry.</p>}
               </div>}
-              {google.lastError && <div style={{ color: "var(--danger-fg)" }}>Last error: {google.lastError}</div>}
+              {google.status === "reconnect_required"
+                ? <p role="status">Google sign-in has expired or was revoked. Reconnect with the same account to resume sync. Your synced history is still here.</p>
+                : google.lastError && <div style={{ color: "var(--danger-fg)" }}>Last error: {google.lastError}</div>}
             </div>
           )}
 
-          {!google.connected && google.available && (
-            <div className="button-row">
-              <a
-                href={twoWaySync ? "/api/integrations/google/connect?write=1" : "/api/integrations/google/connect"}
-                className="unlock-btn"
-              >
-                Connect Google Health
-              </a>
-            </div>
-          )}
+          {!google.connected && <GoogleAccessPanel
+            google={google}
+            connectHref={twoWaySync ? "/api/integrations/google/connect?write=1" : "/api/integrations/google/connect"}
+          />}
 
           {google.connected && (
             <div style={{ display: "grid", gap: ".75rem" }}>
-              <div className="button-row">
+              {google.status !== "reconnect_required" && <div className="button-row">
                 <button
                   type="button"
                   className="secondary compact"
@@ -775,7 +771,7 @@ export function SettingsView({
                     </button>
                   </>
                 )}
-              </div>
+              </div>}
 
               {google.available && (
                 <div style={{ display: "grid", gap: ".32rem" }}>
@@ -788,7 +784,7 @@ export function SettingsView({
                     className="success-btn wide"
                   >
                     <RefreshCw size={15} />
-                    {missingWriteScopes
+                    {missingWriteScopes && google.status !== "reconnect_required"
                       ? "Reconnect for sleep & 2-way permissions (keep data)"
                       : "Reconnect Google Health (keep data)"}
                   </a>
