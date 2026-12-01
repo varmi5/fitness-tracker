@@ -177,14 +177,20 @@ try {
       await mkdir(screenshotDir, { recursive: true });
       await page.screenshot({ path: `${screenshotDir}/${name}-search.png` });
     }
+    const draftMealCount = (await db.query("SELECT count(*)::int AS count FROM meal WHERE user_id = $1", [ownerId])).rows[0].count;
     await modal.locator(".food-suggestion").filter({ hasText: "whole, boiled" }).click();
     await modal.getByLabel("Portion measure", { exact: true }).selectOption("g");
     await modal.getByLabel("Portion amount", { exact: true }).fill("200");
     await modal.getByText(/^286 kcal ·/).waitFor();
     if (screenshotDir) await page.screenshot({ path: `${screenshotDir}/${name}-portion.png` });
-    await modal.getByRole("button", { name: "Add to meal", exact: true }).click();
-    await modal.getByRole("button", { name: "Review meal (1)", exact: true }).click();
-    assert.equal(await modal.getByLabel("Calories", { exact: false }).inputValue(), "286");
+    await modal.getByRole("button", { name: "Add to basket", exact: true }).click();
+    await modal.getByText("1 item in basket", { exact: true }).waitFor();
+    await modal.getByRole("button", { name: "View basket", exact: true }).click();
+    assert.equal(await modal.getByText("286 kcal", { exact: true }).count(), 2);
+    assert.equal((await db.query("SELECT count(*)::int AS count FROM meal WHERE user_id = $1", [ownerId])).rows[0].count, draftMealCount);
+    assert.equal(await modal.getByLabel("Calories", { exact: false }).count(), 0);
+    if (screenshotDir) await page.screenshot({ path: `${screenshotDir}/${name}-basket.png` });
+    await modal.locator(".meal-details summary").click();
     await modal.getByLabel("Meal name", { exact: true }).fill(`${name} review meal`);
     let rejectSave = true;
     await page.route("**/api/nutrition", async (route) => {
@@ -194,10 +200,10 @@ try {
       }
       return route.continue();
     });
-    await modal.getByRole("button", { name: "Save meal", exact: true }).click();
+    await modal.getByRole("button", { name: "Log meal", exact: true }).click();
     await modal.getByRole("alert").waitFor();
     assert.equal(await modal.getByLabel("Meal name", { exact: true }).inputValue(), `${name} review meal`);
-    await modal.getByRole("button", { name: "Save meal", exact: true }).click();
+    await modal.getByRole("button", { name: "Log meal", exact: true }).click();
     await modal.waitFor({ state: "hidden" });
     await page.unroute("**/api/nutrition");
     assert.equal(await page.evaluate(() => document.body.style.position), "");
@@ -213,6 +219,7 @@ try {
     await page.getByRole("button", { name: "Back", exact: true }).click();
     await page.locator(".meal-card").filter({ hasText: `${name} review meal` }).waitFor();
     await page.getByRole("button", { name: "Edit", exact: true }).last().click();
+    await modal.getByRole("button", { name: /Edit Eggs, chicken/ }).click();
     await modal.getByLabel("Food name", { exact: true }).fill("oats");
     await modal.locator(".food-suggestion").filter({ hasText: "Porridge oats, unfortified" }).first().click();
     assert.equal(await modal.getByLabel("Calories", { exact: false }).inputValue(), "381");
@@ -231,8 +238,9 @@ try {
       assert.ok(firstOptionBox && firstOptionBox.y + firstOptionBox.height <= 430 + 24, "Food suggestions should stay visible above mobile keyboard");
       if (screenshotDir) await page.screenshot({ path: `${screenshotDir}/${name}-keyboard-search.png` });
       await modal.locator(".food-suggestion").filter({ hasText: "whole, boiled" }).first().click();
-      await modal.getByRole("button", { name: "Add to meal", exact: true }).click();
-      await modal.getByRole("group", { name: "Food source" }).getByRole("button", { name: "Meal (1)", exact: true }).click();
+      await modal.getByRole("button", { name: "Add to basket", exact: true }).click();
+      await modal.getByRole("button", { name: "View basket", exact: true }).click();
+      await modal.getByRole("button", { name: /Edit Eggs, chicken/ }).click();
       const calInput = modal.getByLabel("Calories", { exact: false });
       await calInput.click();
       await page.waitForTimeout(180);
@@ -244,7 +252,7 @@ try {
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
       await modal.getByRole("button", { name: "Done", exact: true }).click();
       await page.setViewportSize({ width: 390, height: 844 });
-      await modal.getByRole("button", { name: "Save meal & reusable template", exact: true }).waitFor();
+      await modal.getByRole("button", { name: "Log meal", exact: true }).waitFor();
       await modal.getByRole("button", { name: "Close composer" }).click();
     }
 
@@ -257,15 +265,20 @@ try {
     await potatoes.filter({ hasText: "Iceland" }).first().waitFor();
     if (screenshotDir) await page.screenshot({ path: `${screenshotDir}/${name}-branded-results.png` });
     await potatoes.filter({ hasText: "Iceland" }).first().click();
-    const portion = modal.getByRole("region", { name: "Choose a portion" });
-    await portion.getByRole("button", { name: "Add to meal", exact: true }).waitFor();
+    await modal.getByRole("region", { name: "Choose a portion" }).waitFor();
+    await modal.getByRole("button", { name: "Add to basket", exact: true }).waitFor();
     if (screenshotDir) await page.screenshot({ path: `${screenshotDir}/${name}-branded-portion.png` });
-    await portion.getByRole("button", { name: "Add to meal", exact: true }).click();
+    await modal.getByRole("button", { name: "Add to basket", exact: true }).click();
     assert.equal(await search.inputValue(), "jacket potato");
     await potatoes.filter({ hasText: "McCain" }).first().click();
-    await portion.getByRole("button", { name: "Add to meal", exact: true }).click();
-    await modal.getByRole("button", { name: "Review meal (2)", exact: true }).click();
-    assert.equal(await modal.getByLabel("Food name", { exact: true }).count(), 2);
+    await modal.getByRole("button", { name: "Add to basket", exact: true }).click();
+    await modal.getByText("2 items in basket", { exact: true }).waitFor();
+    await modal.getByRole("button", { name: "View basket", exact: true }).click();
+    assert.equal(await modal.locator(".meal-basket-item").count(), 2);
+    await modal.getByRole("button", { name: /^Remove / }).first().click();
+    await modal.getByText("1 item in basket", { exact: true }).waitFor();
+    await modal.getByRole("button", { name: "Add more food" }).click();
+    assert.equal(await search.inputValue(), "jacket potato");
     await modal.getByRole("button", { name: "Close composer" }).click();
 
     const fixtureCode = "3073780828642";
@@ -273,7 +286,10 @@ try {
       id: `off:${fixtureCode}`, barcode: fixtureCode, name: "Fixture Cheese", brand: "Example",
       foodType: "food", source: "Open Food Facts", basisAmount: 100, basisUnit: "g",
       details: { provenance: "community" }, defaultPortionId: "label-serving",
-      portions: [{ id: "label-serving", label: "Serving (20 g)", unit: "serving", baseAmount: 20, defaultAmount: 1, estimated: false }],
+      portions: [
+        { id: "g", label: "Grams", unit: "g", baseAmount: 1, defaultAmount: 100, estimated: false },
+        { id: "label-serving", label: "Serving (20 g)", unit: "serving", baseAmount: 20, defaultAmount: 1, estimated: false },
+      ],
     };
     await page.route(/\/api\/foods\?q=fixture\+cheese&view=all&products=1$/, (route) => route.fulfill({ json: {
       results: [{ id: fixtureProduct.id, name: fixtureProduct.name, kind: "food", food: fixtureProduct, savedFoodId: null, isFavourite: false, history: null }],
@@ -289,8 +305,13 @@ try {
     await modal.locator(".food-suggestion").filter({ hasText: "Fixture Cheese" }).click();
     await modal.getByText("Checking product nutrition…", { exact: true }).waitFor();
     await modal.getByText(/^42 kcal · 5 g protein/).waitFor();
-    await modal.getByRole("button", { name: "Add to meal", exact: true }).click();
-    await modal.getByRole("button", { name: "Review meal (1)", exact: true }).waitFor();
+    await modal.getByRole("button", { name: "Add to basket", exact: true }).click();
+    await modal.getByText("1 item in basket", { exact: true }).waitFor();
+    await modal.getByRole("button", { name: "Barcode", exact: true }).click();
+    await modal.getByLabel("Food barcode").fill(fixtureCode);
+    await modal.getByRole("button", { name: "Lookup", exact: true }).click();
+    await modal.getByRole("button", { name: "Add to basket", exact: true }).click();
+    await modal.getByText("2 items in basket", { exact: true }).waitFor();
     await modal.getByRole("button", { name: "Close composer" }).click();
 
     if (process.env.UI_FOCUS === "food") {

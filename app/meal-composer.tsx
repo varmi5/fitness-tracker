@@ -4,7 +4,7 @@ import type { FoodView } from "../lib/food-discovery";
 
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
-import { Camera, Plus, Search, Star, Trash2, Utensils, X } from "lucide-react";
+import { ArrowLeft, Camera, ChevronDown, Plus, Search, ShoppingBasket, Star, Trash2, Utensils, X } from "lucide-react";
 
 const BarcodeScanner = dynamic(() => import("./barcode-scanner").then((m) => m.BarcodeScanner), {
   ssr: false,
@@ -99,7 +99,7 @@ export function MealComposer({
   onSaveMeal,
   onSaveTemplate,
 }: MealComposerProps) {
-  const [sourceTab, setSourceTab] = useState<"recent" | "recipes" | "uk" | "manual">(editingMeal ? "manual" : "recent");
+  const [sourceTab, setSourceTab] = useState<"recent" | "recipes" | "uk" | "manual">(editingMeal ? "manual" : initialBarcodeOpen ? "uk" : "recent");
   const [day, setDay] = useState(editingMeal?.localDay ?? defaultDay);
   const [time, setTime] = useState(() => {
     if (editingMeal) return editingMeal.localTime;
@@ -147,7 +147,20 @@ export function MealComposer({
   const picker = useRef<HTMLElement>(null);
   const selectedPortion = picking && Number(picking.amount) > 0 && Number(picking.amount) <= 20000 && picking.choice.food ?
     calculateFoodPortion(picking.choice.food, picking.portionId, Number(picking.amount)) : null;
-  const draftCount = items.filter((item) => item.name.trim()).length;
+  const basketItems = items.filter((item) => item.name.trim());
+  const draftCount = basketItems.length;
+  const knownCalories = basketItems.flatMap((item) => {
+    const value = toNum(item.calories);
+    return value == null ? [] : [value];
+  });
+  const basketEnergy = knownCalories.length > 0
+    ? `${Math.round(knownCalories.reduce((sum, value) => sum + value, 0))} kcal${knownCalories.length < draftCount ? " known" : ""}`
+    : null;
+  const [editingItemKey, setEditingItemKey] = useState<string | null>(null);
+  const [saveTemplate, setSaveTemplate] = useState(false);
+  const [basketNotice, setBasketNotice] = useState("");
+  const previousSource = useRef<{ tab: "recent" | "recipes" | "uk"; query: string }>({ tab: "recent", query: "" });
+  const searchScroll = useRef(0);
   const [editingCustom, setEditingCustom] = useState<FoodLibrary["saved"][number] | undefined>();
   const [selectedFood, setSelectedFood] = useState<FoodChoice | null>(null);
   const [foodBusy, setFoodBusy] = useState(false);
@@ -278,16 +291,46 @@ export function MealComposer({
     }, 120);
   }
 
+  function selectSource(tab: typeof sourceTab) {
+    if (tab === "manual" && sourceTab !== "manual") previousSource.current = { tab: sourceTab, query };
+    const returnToSource = sourceTab === "manual" && tab === previousSource.current.tab;
+    setSourceTab(tab);
+    setPicking(null);
+    setActiveFoodKey(null);
+    setActiveSuggestion(-1);
+    setQuery(returnToSource ? previousSource.current.query : "");
+    modalBody.current?.scrollTo({ top: 0, behavior: "instant" });
+  }
+
+  function addManualFood(name = "") {
+    const item = { ...emptyItem(), name };
+    setItems((old) => [...old.filter((row) => row.name.trim() || row.calories.trim()), item]);
+    setEditingItemKey(item.key);
+    selectSource("manual");
+  }
+
+  function finishPortion() {
+    setPicking(null);
+    requestAnimationFrame(() => {
+      if (modalBody.current) modalBody.current.scrollTop = searchScroll.current;
+      sheet.current?.focus({ preventScroll: true });
+    });
+  }
+
   function openFood(choice: FoodChoice) {
-    if (sourceTab !== "recent" || activeFoodKey) { chooseFood(choice); return; }
+    if (sourceTab !== "recent" || activeFoodKey) { chooseFood(choice, sourceTab !== "manual"); return; }
     if (!choice.food) { chooseFood(choice, true); return; }
     const item = choice.items[0];
     const needsDetails = choice.food.details?.provenance === "community" && choice.food.barcode &&
       [choice.food.calories, choice.food.proteinG, choice.food.carbsG, choice.food.fatG].every((value) => value == null);
+    searchScroll.current = modalBody.current?.scrollTop ?? 0;
     setPicking({ choice, portionId: item.portionId ?? choice.food.defaultPortionId,
       amount: String(item.amount ?? 1), lookup: needsDetails ? "pending" : "done" });
     (document.activeElement as HTMLElement | null)?.blur();
-    requestAnimationFrame(() => picker.current?.scrollIntoView({ block: "nearest" }));
+    requestAnimationFrame(() => {
+      modalBody.current?.scrollTo({ top: 0, behavior: "instant" });
+      picker.current?.focus({ preventScroll: true });
+    });
   }
 
   function changeQuery(value: string) {
@@ -409,17 +452,14 @@ export function MealComposer({
     </div>;
   }
 
-  function addDraftItems(incoming: DraftItem[], suggestedMealName?: string, keepSearching = false) {
+  function addDraftItems(incoming: DraftItem[], suggestedMealName?: string, keepSearching = true) {
     setItems((prev) => {
       const cleaned = prev.filter((i) => i.name.trim() !== "" || i.calories.trim() !== "");
       return [...cleaned, ...incoming.map((item) => ({ ...item, basis: portionBasis(item) }))];
     });
     if (!mealName.trim() && suggestedMealName) setMealName(suggestedMealName);
-    if (!keepSearching) {
-      setSourceTab("manual");
-      setActiveFoodKey(null); setQuery("");
-      modalBody.current?.scrollTo({ top: 0, behavior: "instant" });
-    }
+    setBasketNotice(incoming.length === 1 ? `${incoming[0].name} added to basket.` : `${incoming.length} foods added to basket.`);
+    if (!keepSearching) selectSource("manual");
   }
 
   function addUkStaple(staple: FoodLibrary["ukStaples"][number], gramsStr = "100") {
@@ -519,8 +559,10 @@ export function MealComposer({
     if (!barcodeProduct) return;
     if (barcodeDefinition) {
       const quantity = toNum(barcodeGrams) ?? 100;
-      chooseFood({ ...definitionChoice(barcodeDefinition), items: [calculateFoodPortion(barcodeDefinition, barcodeDefinition.basisUnit, quantity)] });
-      setBarcodeProduct(null); return;
+      chooseFood({ ...definitionChoice(barcodeDefinition), items: [calculateFoodPortion(barcodeDefinition, barcodeDefinition.basisUnit, quantity)] }, true);
+      setBarcodeProduct(null);
+      setBarcode("");
+      return;
     }
     const amt = toNum(barcodeGrams) ?? 100;
     const ratio = amt / barcodeProduct.basisAmount;
@@ -647,9 +689,18 @@ export function MealComposer({
         onBlurCapture={() => syncViewportRef.current()}
       >
         <div className="modal-top">
-          <div className="sheet-grabber" aria-hidden="true" />
           <div className="split-row modal-header">
-            <h2 id="meal-dialog-title">{creatingFood ? (editingCustom ? "Edit saved food" : "New custom food") : (editingMeal ? "Edit meal" : "Log a meal")}</h2>
+            {!creatingFood && (picking || sourceTab === "manual") && (
+              <button type="button" className="secondary compact modal-close-btn"
+                aria-label={picking ? "Back to search results" : "Back to food sources"}
+                disabled={working} onClick={() => picking ? finishPortion() : selectSource(previousSource.current.tab)}>
+                <ArrowLeft size={18} />
+              </button>
+            )}
+            <h2 id="meal-dialog-title">
+              {creatingFood ? (editingCustom ? "Edit saved food" : "New custom food") : picking ? "Choose portion" :
+                sourceTab === "manual" ? (editingMeal ? "Edit meal" : "Meal basket") : "Log a meal"}
+            </h2>
             <div className="modal-header-actions">
               {keyboardOpen && (
                 <button
@@ -660,38 +711,26 @@ export function MealComposer({
                   Done
                 </button>
               )}
-              {keyboardOpen && !creatingFood && sourceTab === "manual" && (
-                <button type="button" className="compact" disabled={working} onClick={() => void handleSubmit(false)}>
-                  {working ? "Saving…" : editingMeal ? "Save changes" : "Save meal"}
-                </button>
-              )}
               <button type="button" className="secondary compact modal-close-btn" disabled={working} onClick={onClose} aria-label="Close composer">
                 <X size={18} />
               </button>
             </div>
           </div>
 
-          {!creatingFood && (
+          {!creatingFood && !picking && sourceTab !== "manual" && (
             <div className="seg-tabs" role="group" aria-label="Food source">
               {(
                 [
                   ["recent", "Search"],
                   ["recipes", "Recipes"],
                   ["uk", "Barcode"],
-                  ["manual", draftCount ? `Meal (${draftCount})` : "Meal"],
                 ] as const
               ).map(([key, label]) => (
                 <button
                   key={key}
                   type="button"
                   aria-pressed={sourceTab === key}
-                  onClick={() => {
-                    setSourceTab(key);
-                    setPicking(null); setActiveFoodKey(null);
-                    setQuery("");
-                    setActiveSuggestion(-1);
-                    modalBody.current?.scrollTo({ top: 0, behavior: "instant" });
-                  }}
+                  onClick={() => selectSource(key)}
                 >
                   {label}
                 </button>
@@ -700,6 +739,7 @@ export function MealComposer({
           )}
         </div>
 
+        <p className="sr-only" role="status">{basketNotice}</p>
         <div ref={modalBody} className="modal-body" onFocusCapture={keepFieldVisible}>
           {error && <p role="alert" className="form-error">{error}</p>}
           {creatingFood ? (
@@ -710,7 +750,7 @@ export function MealComposer({
             />
           ) : (
             <>
-              {(sourceTab === "recent" || sourceTab === "recipes") && (
+              {!picking && (sourceTab === "recent" || sourceTab === "recipes") && (
                 <div className="search-dock">
                   <label htmlFor="meal-food-search" className={keyboardOpen ? "sr-only" : "search-field-label"}>
                     {sourceTab === "recent" ? "Find a food" : "Find a saved recipe"}
@@ -758,12 +798,9 @@ export function MealComposer({
 
               {sourceTab === "recent" && (
                 <section className="food-search-panel" aria-label="Find food">
-                  {picking?.choice.food && (
-                    <section ref={picker} className="food-portion-picker" aria-label="Choose a portion">
-                      <div className="split-row">
-                        <strong>{picking.choice.name}</strong>
-                        <button type="button" className="secondary compact" aria-label="Close portion picker" onClick={() => setPicking(null)}><X size={16} /></button>
-                      </div>
+                  {picking?.choice.food ? (
+                    <section ref={picker} tabIndex={-1} className="food-portion-picker" aria-label="Choose a portion">
+                      <strong>{picking.choice.name}</strong>
                       <div className="input-grid">
                         <label>Portion measure<select aria-label="Portion measure" disabled={picking.lookup === "pending"} value={picking.portionId} onChange={(event) => {
                           const portion = picking.choice.food!.portions.find((p) => p.id === event.target.value)!;
@@ -781,12 +818,9 @@ export function MealComposer({
                       <p className="food-portion-totals" aria-live="polite">
                         {selectedPortion?.calories ?? "—"} kcal · {selectedPortion?.proteinG ?? "—"} g protein · {selectedPortion?.carbsG ?? "—"} g carbs · {selectedPortion?.fatG ?? "—"} g fat
                       </p>
-                      <button type="button" disabled={!selectedPortion || picking.lookup === "pending" || working} onClick={() => {
-                        if (!selectedPortion) return;
-                        chooseFood({ ...picking.choice, items: [{ ...selectedPortion, savedFoodId: picking.choice.savedFoodId ?? null }] }, true);
-                      }}>Add to meal</button>
+
                     </section>
-                  )}
+                  ) : <>
                   {suggestionList(suggestions, "food-search-results")}
                   {(failed || searching || productSearching) && <p className="search-hint search-status" role="status">
                     {failed ? "Food search is unavailable." : searching ? "Searching your foods…" : "Checking branded products…"}
@@ -809,24 +843,12 @@ export function MealComposer({
                       type="button"
                       className="secondary"
                       disabled={working}
-                      onClick={() => {
-                        if (query.trim()) {
-                          setItems((prev) => {
-                            const copy = [...prev];
-                            const blank = copy.findIndex((item) => !item.name.trim());
-                            if (blank >= 0) copy[blank] = { ...copy[blank], name: query.trim() };
-                            else copy.push({ ...emptyItem(), name: query.trim() });
-                            return copy;
-                          });
-                        }
-                        setSourceTab("manual");
-                        setQuery("");
-                        modalBody.current?.scrollTo({ top: 0, behavior: "instant" });
-                      }}
+                      onClick={() => addManualFood(query.trim())}
                     >
                       Enter food manually
                     </button>
                   </div>
+                  </>}
                 </section>
               )}
 
@@ -874,7 +896,7 @@ export function MealComposer({
                         </small>
                       </div>
                       <button type="button" className="secondary compact" onClick={() => addSavedFood(food)}>
-                        <Plus size={15} /> Use
+                        <Plus size={15} /> Add to basket
                       </button>
                     </div>
                   ))}
@@ -930,7 +952,7 @@ export function MealComposer({
                             <input inputMode="decimal" value={barcodeGrams} onChange={(e) => setBarcodeGrams(e.target.value)} />
                           </label>
                           <button type="button" className="compact" onClick={addBarcodeProduct}>
-                            Add & review
+                            Add to basket
                           </button>
                         </div>
                       </div>
@@ -952,7 +974,7 @@ export function MealComposer({
                           </small>
                         </div>
                         <button type="button" className="secondary compact" onClick={() => addUkStaple(s, "100")}>
-                          + 100{s.defaultUnit}
+                          Add 100{s.defaultUnit}
                         </button>
                       </div>
                     ))}
@@ -962,277 +984,313 @@ export function MealComposer({
 
               {sourceTab === "manual" && (
                 <div className="manual-meal-form">
-                  {selectedFood && (
-                    <div className="selected-food-tools">
-                      <span>{selectedFood.name}</span>
-                      {(selectedFood.food || selectedFood.savedFoodId) && (
-                        <button type="button" className="secondary compact" disabled={foodBusy} onClick={() => void toggleFavourite(selectedFood)}>
-                          <Star size={16} fill={selectedFood.isFavourite ? "currentColor" : "none"} />
-                          {selectedFood.isFavourite ? "Remove favourite" : "Favourite food"}
-                        </button>
-                      )}
-                      {selectedFood.savedFoodId && (
-                        <>
-                          <button type="button" className="secondary compact" onClick={() => { setEditingCustom(library?.saved.find((food) => food.id === selectedFood.savedFoodId)); setCreatingFood(true); }}>
-                            Edit saved food
+                  <div className="meal-basket-list" aria-label="Foods in basket">
+                    {!draftCount && !editingItemKey && <p className="meal-basket-empty">Your basket is empty.</p>}
+                    {items.filter((item) => item.name.trim() || item.key === editingItemKey).map((item) => (
+                      <div className="meal-basket-item" key={item.key}>
+                        <div className="meal-basket-row">
+                          <button type="button" className="meal-basket-edit" aria-expanded={editingItemKey === item.key}
+                            aria-label={`Edit ${item.name.trim() || "food"}`}
+                            onClick={() => {
+                              setEditingItemKey(editingItemKey === item.key ? null : item.key);
+                              setActiveFoodKey(null);
+                              setQuery("");
+                            }}>
+                            <span>
+                              <strong>{item.name.trim() || "New food"}</strong>
+                              {item.amount && <small>{item.amount} {item.portionLabel ?? UNIT_LABELS[item.unit]}</small>}
+                            </span>
+                            <span className="meal-basket-energy">{item.calories ? `${item.calories} kcal` : "Unknown kcal"}</span>
+                            <ChevronDown size={16} aria-hidden="true" />
                           </button>
-                          <button type="button" className="danger compact" disabled={foodBusy} onClick={() => void deleteCustomFood(selectedFood.savedFoodId!)}>
-                            Delete saved food
+                          <button type="button" className="meal-basket-remove" aria-label={`Remove ${item.name.trim() || "new food"}`}
+                            onClick={() => {
+                              setItems((old) => old.filter((row) => row.key !== item.key));
+                              if (editingItemKey === item.key) setEditingItemKey(null);
+                              setActiveFoodKey(null);
+                            }}>
+                            <Trash2 size={17} aria-hidden="true" />
                           </button>
-                        </>
-                      )}
-                    </div>
-                  )}
-                  <div className="input-grid">
-                    <label>
-                      Meal name
-                      <input value={mealName} onChange={(e) => setMealName(e.target.value)} placeholder="e.g. Scrambled eggs on sourdough" />
-                    </label>
-                    <label>
-                      Category
-                      <select value={category} onChange={(e) => setCategory(e.target.value as MealCategory)}>
-                        {CATEGORIES.map((c) => (
-                          <option key={c} value={c}>{CATEGORY_LABELS[c]}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <label>
-                      Date
-                      <input type="date" value={day} onChange={(e) => e.target.value && setDay(e.target.value)} />
-                    </label>
-                    <label>
-                      Time
-                      <input type="time" value={time} onChange={(e) => e.target.value && setTime(e.target.value)} />
-                    </label>
-                  </div>
+                        </div>
+                        {editingItemKey === item.key && <div className="food-item-card">
+                          <div className="input-grid">
+                            <label className="food-name-field">
+                              Food name
+                              <input
+                                value={item.name}
+                                role="combobox"
+                                autoComplete="off"
+                                aria-autocomplete="list"
+                                aria-expanded={activeFoodKey === item.key && suggestions.length > 0}
+                                aria-controls={`food-options-${item.key}`}
+                                aria-activedescendant={activeFoodKey === item.key && activeSuggestion >= 0 ? `food-options-${item.key}-${activeSuggestion}` : undefined}
+                                onFocus={() => { setActiveFoodKey(item.key); setQuery(item.name); setActiveSuggestion(-1); }}
+                                onChange={(e) => {
+                                  setItems((p) => p.map((x) => (x.key === item.key ? { ...x, name: e.target.value, foodSnapshot: null, portionId: null } : x)));
+                                  setActiveFoodKey(item.key);
+                                  setQuery(e.target.value);
+                                  setActiveSuggestion(-1);
+                                }}
+                                onKeyDown={(event) => suggestionKeys(event, suggestions.filter((choice) => choice.items.length === 1))}
+                                placeholder="e.g. Eggs"
+                              />
+                            </label>
+                            {activeFoodKey === item.key && item.name.trim() && (
+                              <div className="inline-food-suggestions">
+                                {suggestionList(suggestions.filter((choice) => choice.items.length === 1), `food-options-${item.key}`)}
+                                <button className="secondary compact" type="button" onClick={() => setActiveFoodKey(null)}>Keep my entry</button>
+                              </div>
+                            )}
+                            <label>
+                              Portion
+                              <div className="portion-pair">
+                                <input
+                                  aria-label="Portion amount"
+                                  inputMode="decimal"
+                                  value={item.amount}
+                                  onChange={(e) =>
+                                    setItems((p) => p.map((x) => (x.key === item.key ? (x.foodSnapshot && x.portionId ? changeFoodPortion(x, x.portionId, e.target.value) : { ...x, basis: x.basis ?? portionBasis(x), amount: e.target.value, ...scalePortion(x.basis ?? portionBasis(x), e.target.value) }) : x)))
+                                  }
+                                  placeholder="g / ml"
+                                />
+                                {item.foodSnapshot ? (
+                                  <select
+                                    aria-label="Portion measure"
+                                    value={item.portionId ?? item.foodSnapshot.defaultPortionId}
+                                    onChange={(event) => {
+                                      const id = event.target.value;
+                                      setItems((old) => old.map((row) => row.key !== item.key ? row : changeFoodPortion(row, id, String(row.foodSnapshot!.portions.find((p) => p.id === id)!.defaultAmount))));
+                                    }}
+                                  >
+                                    {item.foodSnapshot.portions.map((measure) => <option key={measure.id} value={measure.id}>{measure.label}</option>)}
+                                  </select>
+                                ) : (
+                                  <select
+                                    aria-label="Portion unit"
+                                    value={item.unit}
+                                    onChange={(event) => setItems((old) => old.map((row) => row.key === item.key ? { ...row, unit: event.target.value as FoodUnit, gramWeight: null, millilitreVolume: null } : row))}
+                                  >
+                                    {UNITS.map((unit) => <option key={unit} value={unit}>{UNIT_LABELS[unit]}</option>)}
+                                  </select>
+                                )}
+                              </div>
+                            </label>
+                            <label>
+                              Method
+                              <select
+                                value={item.estimationMethod}
+                                onChange={(e) =>
+                                  setItems((p) =>
+                                    p.map((x) =>
+                                      x.key === item.key ? { ...x, estimationMethod: e.target.value as EstimationMethod } : x,
+                                    ),
+                                  )
+                                }
+                              >
+                                {ESTIMATION_METHODS.map((m) => (
+                                  <option key={m} value={m}>{METHOD_LABELS[m]}</option>
+                                ))}
+                              </select>
+                            </label>
+                          </div>
 
-                  <div style={{ display: "grid", gap: ".65rem" }}>
-                    <div className="split-row">
-                      <h3>Food items</h3>
-                      <button type="button" className="secondary compact" onClick={() => setItems((p) => [...p, emptyItem()])}>
-                        <Plus size={15} /> Add item
-                      </button>
-                    </div>
-                    {items.map((item, index) => (
-                      <div className="card food-item-card" key={item.key}>
-                        <div className="split-row">
-                          <span className="pill">Item {index + 1}</span>
-                          {items.length > 1 && (
-                            <button
-                              type="button"
-                              className="secondary compact"
-                              onClick={() => setItems((p) => p.filter((x) => x.key !== item.key))}
-                              aria-label={`Remove item ${index + 1}`}
-                            >
-                              <Trash2 size={14} />
-                            </button>
+                          {item.foodSnapshot && (
+                            <p className="search-hint">
+                              {item.gramWeight != null ? `${Number(item.gramWeight.toFixed(1))} g` : ""}
+                              {item.millilitreVolume != null ? ` · ${Number(item.millilitreVolume.toFixed(1))} ml` : ""}
+                              {" · "}
+                              {item.estimationMethod === "standard_portion" ? "Estimated portion" : "Nutrition scaled from label/reference"}. You can edit the values.
+                            </p>
                           )}
-                        </div>
-                        <div className="input-grid">
-                          <label className="food-name-field">
-                            Food name
-                            <input
-                              value={item.name}
-                              role="combobox"
-                              autoComplete="off"
-                              aria-autocomplete="list"
-                              aria-expanded={activeFoodKey === item.key && suggestions.length > 0}
-                              aria-controls={`food-options-${item.key}`}
-                              aria-activedescendant={activeFoodKey === item.key && activeSuggestion >= 0 ? `food-options-${item.key}-${activeSuggestion}` : undefined}
-                              onFocus={() => { setActiveFoodKey(item.key); setQuery(item.name); setActiveSuggestion(-1); }}
-                              onChange={(e) => {
-                                setItems((p) => p.map((x) => (x.key === item.key ? { ...x, name: e.target.value, foodSnapshot: null, portionId: null } : x)));
-                                setActiveFoodKey(item.key);
-                                setQuery(e.target.value);
-                                setActiveSuggestion(-1);
-                              }}
-                              onKeyDown={(event) => suggestionKeys(event, suggestions.filter((choice) => choice.items.length === 1))}
-                              placeholder="e.g. Eggs"
-                            />
-                          </label>
-                          {activeFoodKey === item.key && item.name.trim() && (
-                            <div className="inline-food-suggestions">
-                              {suggestionList(suggestions.filter((choice) => choice.items.length === 1), `food-options-${item.key}`)}
-                              <button className="secondary compact" type="button" onClick={() => setActiveFoodKey(null)}>Keep my entry</button>
-                            </div>
-                          )}
-                          <label>
-                            Portion
-                            <div className="portion-pair">
-                              <input
-                                aria-label="Portion amount"
-                                inputMode="decimal"
-                                value={item.amount}
-                                onChange={(e) =>
-                                  setItems((p) => p.map((x) => (x.key === item.key ? (x.foodSnapshot && x.portionId ? changeFoodPortion(x, x.portionId, e.target.value) : { ...x, basis: x.basis ?? portionBasis(x), amount: e.target.value, ...scalePortion(x.basis ?? portionBasis(x), e.target.value) }) : x)))
-                                }
-                                placeholder="g / ml"
-                              />
-                              {item.foodSnapshot ? (
-                                <select
-                                  aria-label="Portion measure"
-                                  value={item.portionId ?? item.foodSnapshot.defaultPortionId}
-                                  onChange={(event) => {
-                                    const id = event.target.value;
-                                    setItems((old) => old.map((row) => row.key !== item.key ? row : changeFoodPortion(row, id, String(row.foodSnapshot!.portions.find((p) => p.id === id)!.defaultAmount))));
-                                  }}
-                                >
-                                  {item.foodSnapshot.portions.map((measure) => <option key={measure.id} value={measure.id}>{measure.label}</option>)}
-                                </select>
-                              ) : (
-                                <select
-                                  aria-label="Portion unit"
-                                  value={item.unit}
-                                  onChange={(event) => setItems((old) => old.map((row) => row.key === item.key ? { ...row, unit: event.target.value as FoodUnit, gramWeight: null, millilitreVolume: null } : row))}
-                                >
-                                  {UNITS.map((unit) => <option key={unit} value={unit}>{UNIT_LABELS[unit]}</option>)}
-                                </select>
-                              )}
-                            </div>
-                          </label>
-                          <label>
-                            Method
-                            <select
-                              value={item.estimationMethod}
-                              onChange={(e) =>
-                                setItems((p) =>
-                                  p.map((x) =>
-                                    x.key === item.key ? { ...x, estimationMethod: e.target.value as EstimationMethod } : x,
-                                  ),
-                                )
-                              }
-                            >
-                              {ESTIMATION_METHODS.map((m) => (
-                                <option key={m} value={m}>{METHOD_LABELS[m]}</option>
-                              ))}
-                            </select>
-                          </label>
-                        </div>
-
-                        {item.foodSnapshot && (
-                          <p className="search-hint">
-                            {item.gramWeight != null ? `${Number(item.gramWeight.toFixed(1))} g` : ""}
-                            {item.millilitreVolume != null ? ` · ${Number(item.millilitreVolume.toFixed(1))} ml` : ""}
-                            {" · "}
-                            {item.estimationMethod === "standard_portion" ? "Estimated portion" : "Nutrition scaled from label/reference"}. You can edit the values.
-                          </p>
-                        )}
-                        <div className="macro-input-grid">
-                          <label className="macro-cal-field">
-                            <span>Calories <small>(blank = unknown)</small></span>
-                            <input
-                              inputMode="decimal"
-                              value={item.calories}
-                              onChange={(e) =>
-                                setItems((p) => p.map((x) => (x.key === item.key ? { ...x, foodSnapshot: null, portionId: null, calories: e.target.value, basis: portionBasis({ ...x, calories: e.target.value }) } : x)))
-                              }
-                            />
-                          </label>
-                          <label>
-                            Protein (g)
-                            <input
-                              inputMode="decimal"
-                              value={item.proteinG}
-                              onChange={(e) =>
-                                setItems((p) => p.map((x) => (x.key === item.key ? { ...x, foodSnapshot: null, portionId: null, proteinG: e.target.value, basis: portionBasis({ ...x, proteinG: e.target.value }) } : x)))
-                              }
-                            />
-                          </label>
-                          <label>
-                            <span>Fibre (g) <small>(optional)</small></span>
-                            <input
-                              inputMode="decimal"
-                              value={item.fibreG}
-                              onChange={(e) =>
-                                setItems((p) => p.map((x) => (x.key === item.key ? { ...x, foodSnapshot: null, portionId: null, fibreG: e.target.value, basis: portionBasis({ ...x, fibreG: e.target.value }) } : x)))
-                              }
-                            />
-                          </label>
-                          <label>
-                            Carbs (g)
-                            <input
-                              inputMode="decimal"
-                              value={item.carbsG}
-                              onChange={(e) =>
-                                setItems((p) => p.map((x) => (x.key === item.key ? { ...x, foodSnapshot: null, portionId: null, carbsG: e.target.value, basis: portionBasis({ ...x, carbsG: e.target.value }) } : x)))
-                              }
-                            />
-                          </label>
-                          <label>
-                            Fat (g)
-                            <input
-                              inputMode="decimal"
-                              value={item.fatG}
-                              onChange={(e) =>
-                                setItems((p) => p.map((x) => (x.key === item.key ? { ...x, foodSnapshot: null, portionId: null, fatG: e.target.value, basis: portionBasis({ ...x, fatG: e.target.value }) } : x)))
-                              }
-                            />
-                          </label>
-                          <label className="macro-range-field">
-                            Est. kcal range <small>(min / max)</small>
-                            <div style={{ display: "flex", gap: ".35rem" }}>
+                          <div className="macro-input-grid">
+                            <label className="macro-cal-field">
+                              <span>Calories <small>(blank = unknown)</small></span>
                               <input
                                 inputMode="decimal"
-                                placeholder="Min"
-                                value={item.calMin}
+                                value={item.calories}
                                 onChange={(e) =>
-                                  setItems((p) => p.map((x) => (x.key === item.key ? { ...x, foodSnapshot: null, portionId: null, calMin: e.target.value, basis: portionBasis({ ...x, calMin: e.target.value }) } : x)))
+                                  setItems((p) => p.map((x) => (x.key === item.key ? { ...x, foodSnapshot: null, portionId: null, calories: e.target.value, basis: portionBasis({ ...x, calories: e.target.value }) } : x)))
                                 }
                               />
+                            </label>
+                            <label>
+                              Protein (g)
                               <input
                                 inputMode="decimal"
-                                placeholder="Max"
-                                value={item.calMax}
+                                value={item.proteinG}
                                 onChange={(e) =>
-                                  setItems((p) => p.map((x) => (x.key === item.key ? { ...x, foodSnapshot: null, portionId: null, calMax: e.target.value, basis: portionBasis({ ...x, calMax: e.target.value }) } : x)))
+                                  setItems((p) => p.map((x) => (x.key === item.key ? { ...x, foodSnapshot: null, portionId: null, proteinG: e.target.value, basis: portionBasis({ ...x, proteinG: e.target.value }) } : x)))
                                 }
                               />
-                            </div>
-                          </label>
-                        </div>
+                            </label>
+                            <label>
+                              <span>Fibre (g) <small>(optional)</small></span>
+                              <input
+                                inputMode="decimal"
+                                value={item.fibreG}
+                                onChange={(e) =>
+                                  setItems((p) => p.map((x) => (x.key === item.key ? { ...x, foodSnapshot: null, portionId: null, fibreG: e.target.value, basis: portionBasis({ ...x, fibreG: e.target.value }) } : x)))
+                                }
+                              />
+                            </label>
+                            <label>
+                              Carbs (g)
+                              <input
+                                inputMode="decimal"
+                                value={item.carbsG}
+                                onChange={(e) =>
+                                  setItems((p) => p.map((x) => (x.key === item.key ? { ...x, foodSnapshot: null, portionId: null, carbsG: e.target.value, basis: portionBasis({ ...x, carbsG: e.target.value }) } : x)))
+                                }
+                              />
+                            </label>
+                            <label>
+                              Fat (g)
+                              <input
+                                inputMode="decimal"
+                                value={item.fatG}
+                                onChange={(e) =>
+                                  setItems((p) => p.map((x) => (x.key === item.key ? { ...x, foodSnapshot: null, portionId: null, fatG: e.target.value, basis: portionBasis({ ...x, fatG: e.target.value }) } : x)))
+                                }
+                              />
+                            </label>
+                            <label className="macro-range-field">
+                              Est. kcal range <small>(min / max)</small>
+                              <div style={{ display: "flex", gap: ".35rem" }}>
+                                <input
+                                  inputMode="decimal"
+                                  placeholder="Min"
+                                  value={item.calMin}
+                                  onChange={(e) =>
+                                    setItems((p) => p.map((x) => (x.key === item.key ? { ...x, foodSnapshot: null, portionId: null, calMin: e.target.value, basis: portionBasis({ ...x, calMin: e.target.value }) } : x)))
+                                  }
+                                />
+                                <input
+                                  inputMode="decimal"
+                                  placeholder="Max"
+                                  value={item.calMax}
+                                  onChange={(e) =>
+                                    setItems((p) => p.map((x) => (x.key === item.key ? { ...x, foodSnapshot: null, portionId: null, calMax: e.target.value, basis: portionBasis({ ...x, calMax: e.target.value }) } : x)))
+                                  }
+                                />
+                              </div>
+                            </label>
+                          </div>
+                        </div>}
                       </div>
                     ))}
                   </div>
-
-                  <div className="input-grid">
-                    <label>
-                      Cooking method <small>Optional</small>
-                      <input value={cookingMethod} onChange={(e) => setCookingMethod(e.target.value)} placeholder="e.g. Pan-fried in 1 tsp butter" />
-                    </label>
-                    <label>
-                      Ingredients <small>Optional</small>
-                      <input value={ingredients} onChange={(e) => setIngredients(e.target.value)} placeholder="e.g. Eggs, Cholula hot sauce" />
-                    </label>
+                  <div className="meal-basket-actions">
+                    <button type="button" className="secondary compact" onClick={() => selectSource(previousSource.current.tab)}>
+                      <Plus size={16} aria-hidden="true" /> Add more food
+                    </button>
+                    <button type="button" className="secondary compact" onClick={() => addManualFood()}>Enter manually</button>
                   </div>
-                  <label>
-                    Notes <small>Optional</small>
-                    <textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
-                  </label>
+
+                  <details className="meal-details">
+                    <summary>
+                      <span>Meal details</span>
+                      <small>{CATEGORY_LABELS[category]} · {time}</small>
+                      <ChevronDown size={16} aria-hidden="true" />
+                    </summary>
+                    <div className="meal-details-fields">
+                      <div className="input-grid">
+                        <label>
+                          Meal name
+                          <input value={mealName} onChange={(e) => setMealName(e.target.value)} placeholder="e.g. Scrambled eggs on sourdough" />
+                        </label>
+                        <label>
+                          Category
+                          <select value={category} onChange={(e) => setCategory(e.target.value as MealCategory)}>
+                            {CATEGORIES.map((c) => (
+                              <option key={c} value={c}>{CATEGORY_LABELS[c]}</option>
+                            ))}
+                          </select>
+                        </label>
+                        <label>
+                          Date
+                          <input type="date" value={day} onChange={(e) => e.target.value && setDay(e.target.value)} />
+                        </label>
+                        <label>
+                          Time
+                          <input type="time" value={time} onChange={(e) => e.target.value && setTime(e.target.value)} />
+                        </label>
+                      </div>
+                      <div className="input-grid">
+                        <label>
+                          Cooking method <small>Optional</small>
+                          <input value={cookingMethod} onChange={(e) => setCookingMethod(e.target.value)} placeholder="e.g. Pan-fried in 1 tsp butter" />
+                        </label>
+                        <label>
+                          Ingredients <small>Optional</small>
+                          <input value={ingredients} onChange={(e) => setIngredients(e.target.value)} placeholder="e.g. Eggs, Cholula hot sauce" />
+                        </label>
+                      </div>
+                      <label>
+                        Notes <small>Optional</small>
+                        <textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
+                      </label>
+                      {selectedFood && (
+                        <div className="selected-food-tools">
+                          <span>{selectedFood.name}</span>
+                          {(selectedFood.food || selectedFood.savedFoodId) && (
+                            <button type="button" className="secondary compact" disabled={foodBusy} onClick={() => void toggleFavourite(selectedFood)}>
+                              <Star size={16} fill={selectedFood.isFavourite ? "currentColor" : "none"} />
+                              {selectedFood.isFavourite ? "Remove favourite" : "Favourite food"}
+                            </button>
+                          )}
+                          {selectedFood.savedFoodId && (
+                            <>
+                              <button type="button" className="secondary compact" onClick={() => { setEditingCustom(library?.saved.find((food) => food.id === selectedFood.savedFoodId)); setCreatingFood(true); }}>
+                                Edit saved food
+                              </button>
+                              <button type="button" className="danger compact" disabled={foodBusy} onClick={() => void deleteCustomFood(selectedFood.savedFoodId!)}>
+                                Delete saved food
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      )}
+                      {!editingMeal && (
+                        <label className="meal-template-option">
+                          <input type="checkbox" checked={saveTemplate} onChange={(event) => setSaveTemplate(event.target.checked)} />
+                          Save as reusable template
+                        </label>
+                      )}
+                    </div>
+                  </details>
                 </div>
               )}
             </>
           )}
         </div>
 
-        {!creatingFood && sourceTab === "recent" && draftCount > 0 && !keyboardOpen && (
-          <div className="modal-footer food-review-footer">
-            <button type="button" onClick={() => { setPicking(null); setQuery(""); setSourceTab("manual"); modalBody.current?.scrollTo({ top: 0, behavior: "instant" }); }}>
-              Review meal ({draftCount})
-            </button>
-          </div>
-        )}
-        {!creatingFood && sourceTab === "manual" && !keyboardOpen && (
-          <div className="modal-footer">
-            <div className="button-row meal-save-actions">
-              <button type="button" disabled={working} onClick={() => void handleSubmit(false)}>
-                {working ? "Saving…" : editingMeal ? "Save changes" : "Save meal"}
-              </button>
-              {!editingMeal && (
-                <button type="button" className="secondary" disabled={working} onClick={() => void handleSubmit(true)}>
-                  Save meal & reusable template
-                </button>
-              )}
+        {!creatingFood && (
+          <div className="modal-footer meal-basket-bar">
+            <div className="meal-basket-count" aria-live="polite">
+              <ShoppingBasket size={21} aria-hidden="true" />
+              <span>
+                <strong>{draftCount} {draftCount === 1 ? "item" : "items"} in basket</strong>
+                {basketEnergy && <small>{basketEnergy}</small>}
+              </span>
             </div>
+            {sourceTab === "manual" ? (
+              <button type="button" disabled={working || !draftCount} onClick={() => void handleSubmit(saveTemplate)}>
+                {working ? "Saving…" : editingMeal ? "Save changes" : "Log meal"}
+              </button>
+            ) : picking ? (
+              <button type="button" disabled={!selectedPortion || picking.lookup === "pending" || working}
+                onClick={() => {
+                  if (!selectedPortion) return;
+                  chooseFood({ ...picking.choice, items: [{ ...selectedPortion, savedFoodId: picking.choice.savedFoodId ?? null }] }, true);
+                  finishPortion();
+                }}>
+                Add to basket
+              </button>
+            ) : (
+              <button type="button" disabled={working} onClick={() => selectSource("manual")}>
+                View basket
+              </button>
+            )}
           </div>
         )}
       </div>

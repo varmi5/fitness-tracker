@@ -65,11 +65,29 @@ test("daily classified kcal shares have a consistent denominator and no unknown 
 
 test("heuristic classifications and missing metadata are explicit even with complete macros", () => {
   const result = scoreDayNutrition([meal([broccoli])], unknownTotals, 2200, targets);
-  assert.equal(result.algorithmVersion, "nutrition-quality-v2-heuristic");
+  assert.equal(result.algorithmVersion, "nutrition-quality-v3-heuristic");
   assert.equal(result.missingMetadataCount, 1);
   assert.equal(result.coverage, "partial");
   assert.equal(classifyFoodQuality(broccoli).classificationSource, "heuristic");
   const metadata = { ...broccoli, foodSnapshot: { qualityMeta: { novaGroup: 1 as const } } };
   assert.equal(classifyFoodQuality(metadata).classificationSource, "metadata");
   assert.equal(scoreDayNutrition([meal([metadata])], unknownTotals, 2200, targets).coverage, "early");
+});
+
+test("a dash of hot sauce cannot lift the daily grade by erasing known egg nutrition", () => {
+  const egg = { name: "3 eggs", gramWeight: 150, calories: 216, proteinG: 19, carbsG: 1.1, fatG: 15, fibreG: 0 };
+  const baseline = scoreDayNutrition([meal([egg])], unknownTotals, 2100, targets);
+  assert.equal(baseline.grade, "D");
+  for (const calories of [0, 3, null]) {
+    const sauce = { name: "Cholula hot sauce (chilli peppers)", gramWeight: 5, calories, proteinG: null, fibreG: null };
+    const seasoned = scoreDayNutrition([meal([egg, sauce])], unknownTotals, 2100, targets);
+    assert.equal(seasoned.grade, baseline.grade);
+    assert.equal(seasoned.fibreSubscore, 0);
+    assert.equal(seasoned.proteinSubscore, baseline.proteinSubscore);
+    assert.equal(seasoned.balanceSubscore, baseline.balanceSubscore);
+    assert.equal(seasoned.fibreG, null);
+    assert.equal(seasoned.coverage, "partial");
+    assert.equal(classifyFoodQuality(sauce).signals.vegGrams, 0);
+    assert.equal(scoreMealNutrition(meal([egg, sauce])).grade, scoreMealNutrition(meal([egg])).grade);
+  }
 });
