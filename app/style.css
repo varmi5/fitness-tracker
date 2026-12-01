@@ -2897,3 +2897,10 @@ details.settings-accordion[open] > summary.settings-accordion-summary .settings-
 .food-portion-totals { font-size: .82rem; font-variant-numeric: tabular-nums; }
 .food-previous-portions { display: flex; flex-wrap: wrap; gap: .35rem; }
 .food-review-footer > button { width: 100%; }
+
+.google-access-panel {
+  display: grid;
+  gap: .58rem;
+  justify-items: start;
+}
+.google-access-panel label { width: 100%; }

@@ -133,6 +133,8 @@ try {
     FITNESS_TEST_EMAIL: verificationFile, INVITE_CODE: "",
     CANNY_API_KEY: "test-canny", CANNY_FEEDBACK_BOARD_ID: "test-board", CANNY_FEEDBACK_AUTHOR_ID: "test-author",
     FEEDBACK_GITHUB_TOKEN: "test-github",
+    FITNESS_INTEGRATION_KEY: randomBytes(32).toString("hex"), GOOGLE_HEALTH_ACCESS_MODE: "invite-only",
+    GOOGLE_HEALTH_CLIENT_ID: "synthetic-client", GOOGLE_HEALTH_CLIENT_SECRET: "synthetic-secret",
   } });
   const signupPage = await waitForSetup();
   assert.equal(signupPage.status, 200);
@@ -268,6 +270,39 @@ try {
   assert.deepEqual((await db.query("SELECT context, area FROM feedback_report WHERE id = $1", [idea.id])).rows,
     [{ context: null, area: null }]);
   console.log("Private feedback, report deduplication, owner-only triage and mocked Canny/Copilot handoffs passed.");
+  const googleAccessPath = "/api/integrations/google/access";
+  const testerEmail = "test-fitbit@example.test";
+  const getGoogleAccess = (headers, query = "") => fetch(url(googleAccessPath + query), { headers });
+  const startGoogleConnect = () => fetch(url("/api/integrations/google/connect"), { headers: memberHeaders, redirect: "manual" });
+  assert.equal((await getGoogleAccess({}, "?queue=1")).status, 401);
+  assert.equal((await getGoogleAccess(memberHeaders, "?queue=1")).status, 403);
+  const inviteAction = { action: "invite-notice" };
+  assert.equal((await (await post(googleAccessPath, inviteAction, memberHeaders)).json()).show, true);
+  assert.equal((await (await post(googleAccessPath, inviteAction, memberHeaders)).json()).show, false);
+  assert.equal(new URL((await startGoogleConnect()).headers.get("location")).origin, origin);
+  const accessApplied = await post(googleAccessPath, { action: "request", email: testerEmail }, memberHeaders);
+  assert.equal(accessApplied.status, 200);
+  assert.equal((await accessApplied.json()).status, "pending");
+  const queueResponse = await getGoogleAccess(ownerHeaders, "?queue=1");
+  assert.equal(queueResponse.status, 200);
+  assert.match(queueResponse.headers.get("cache-control"), /private.*no-store/);
+  const pendingGoogle = (await queueResponse.json()).requests.find((row) => row.email === testerEmail);
+  assert.ok(pendingGoogle);
+  assert.equal((await (await getGoogleAccess(ownerHeaders)).json()).email, null);
+  assert.match(await (await support(cookie)).text(), /test-fitbit@example.test/);
+  assert.doesNotMatch(await (await support(memberCookie)).text(), /Google Health early access|test-fitbit@example.test/);
+  const approveGoogle = { action: "approve", revisions: [pendingGoogle.revision] };
+  assert.equal((await post(googleAccessPath, approveGoogle, memberHeaders)).status, 403);
+  assert.equal((await post(googleAccessPath, approveGoogle, { ...ownerHeaders, Origin: "https://elsewhere.example.test" })).status, 403);
+  assert.equal((await post(googleAccessPath, approveGoogle, ownerHeaders)).status, 200);
+  const approvedAccess = await (await getGoogleAccess(memberHeaders)).json();
+  assert.equal(approvedAccess.status, "approved");
+  assert.equal(approvedAccess.email, testerEmail);
+  const consent = new URL((await startGoogleConnect()).headers.get("location"));
+  assert.equal(consent.origin, "https://accounts.google.com");
+  assert.equal(consent.searchParams.get("login_hint"), testerEmail);
+  console.log("Google Health one-time invite, owner-only queue, private approval and OAuth start gate passed.");
+
   await stopApp();
 
   // Simulate the old production resource policy; startup must merge the fixed scopes.

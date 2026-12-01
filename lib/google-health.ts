@@ -1,7 +1,7 @@
 import { withWearableSyncSlot } from "./wearable-sync-queue";
 import { saveSleepSession, sleepSessionKey } from "./sleep-session-data";
 import { createCipheriv, createDecipheriv, createHash, createPublicKey, randomBytes, timingSafeEqual, verify as verifyCrypto, type KeyObject } from "node:crypto";
-import { and, asc, eq, gt, gte, inArray, isNull, lte } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, isNull, lte, ne } from "drizzle-orm";
 import { z } from "zod";
 import type { AuthDatabase } from "./auth";
 import { NutritionError, nutritionData, upsertSyncedWeight, type MealRecord } from "./nutrition-data";
@@ -33,6 +33,8 @@ import {
   profile,
   stepInterval,
 } from "./schema";
+
+import { googleAccessMode, googleAccessRequestFor, lockGoogleAccess, queueGoogleAccessNotice } from "./google-early-access";
 
 const googleAPI = "https://health.googleapis.com/v4/users/me";
 const activityScope = "https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly";
@@ -112,7 +114,7 @@ export function pkcePair() {
   return { verifier, challenge };
 }
 
-export function googleConsent(callback: string, state: string, challenge: string, allowWrite = false) {
+export function googleConsent(callback: string, state: string, challenge: string, allowWrite = false, loginHint?: string | null) {
   if (!googleConfigured()) throw new NutritionError("Google Health is not configured.", 503);
   const url = new URL("https://accounts.google.com/o/oauth2/v2/auth");
   url.search = new URLSearchParams({
@@ -121,12 +123,18 @@ export function googleConsent(callback: string, state: string, challenge: string
     redirect_uri: callback,
     access_type: "offline",
     prompt: "select_account consent",
+    ...(loginHint ? { login_hint: loginHint } : {}),
     scope: [...scopeValues, ...(allowWrite ? [measurementsWriteScope, nutritionWriteScope] : [])].join(" "),
     state,
     code_challenge: challenge,
     code_challenge_method: "S256",
   }).toString();
   return url;
+}
+
+export const GOOGLE_RECONNECT_REQUIRED = "reconnect_required";
+export class GoogleReconnectRequired extends NutritionError {
+  constructor() { super("Reconnect Google Health to resume sync.", 409); }
 }
 
 async function exchange(params: Record<string, string>, previous?: Tokens) {
@@ -140,7 +148,13 @@ async function exchange(params: Record<string, string>, previous?: Tokens) {
       client_secret: process.env.GOOGLE_HEALTH_CLIENT_SECRET!,
     }),
   });
-  if (!response.ok) throw new NutritionError("Google rejected the authorization. Reconnect Google Health.", 422);
+  if (!response.ok) {
+    const failure = await response.json().catch(() => null);
+    if (params.grant_type === "refresh_token" && response.status === 400 && failure?.error === "invalid_grant") {
+      throw new GoogleReconnectRequired();
+    }
+    throw new NutritionError("Google rejected the authorization. Reconnect Google Health.", 422);
+  }
   const wire = z
     .object({
       access_token: z.string(),
@@ -162,24 +176,20 @@ async function exchange(params: Record<string, string>, previous?: Tokens) {
   return result;
 }
 
-async function fetchGoogleAccountLabel(accessToken: string, fallbackHealthUserId?: string): Promise<string | null> {
+async function fetchVerifiedGoogleEmail(accessToken: string): Promise<string | null> {
   try {
     const infoRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
       headers: { Authorization: `Bearer ${accessToken}` },
       signal: AbortSignal.timeout(5000),
     });
     if (infoRes.ok) {
-      const info = (await infoRes.json()) as { email?: string };
-      if (typeof info.email === "string" && info.email.trim()) {
-        return info.email.trim().slice(0, 120);
+      const info = (await infoRes.json()) as { email?: unknown; email_verified?: unknown };
+      if (info.email_verified === true && typeof info.email === "string" && info.email.trim()) {
+        return info.email.trim().toLowerCase();
       }
     }
   } catch {
-    // Non-fatal fallback below
-  }
-  if (fallbackHealthUserId && fallbackHealthUserId.trim()) {
-    const clean = fallbackHealthUserId.trim();
-    return clean.length > 10 ? `Fitbit ID ${clean.slice(0, 8)}…` : clean;
+    // A first-time invite needs a verified email, even if Google Health returned a profile.
   }
   return null;
 }
@@ -207,27 +217,46 @@ export async function connectGoogle(db: AuthDatabase, userId: string, code: stri
     );
   }
   const healthUserId = typeof identityPayload?.healthUserId === "string" ? identityPayload.healthUserId : undefined;
-  const accountLabel = await fetchGoogleAccountLabel(grant.accessToken, healthUserId);
+  const verifiedEmail = await fetchVerifiedGoogleEmail(grant.accessToken);
+  const accountLabel = verifiedEmail ?? (healthUserId ? `Fitbit ID ${healthUserId.slice(0, 8)}…` : null);
 
   await db.transaction(async (tx) => {
+    await lockGoogleAccess(tx, userId);
+    // The meal worker claims its job before locking the integration row.
+    await tx.select({ mealId: googleMealSync.mealId }).from(googleMealSync)
+      .where(eq(googleMealSync.userId, userId)).orderBy(asc(googleMealSync.mealId)).for("update");
     const [existing] = await tx
-      .select({ accountLabel: healthIntegration.accountLabel, providerId: healthIntegration.externalUserId, lastSync: healthIntegration.lastSync })
+      .select({ accountLabel: healthIntegration.accountLabel, providerId: healthIntegration.externalUserId,
+        lastSync: healthIntegration.lastSync, connectionId: healthIntegration.connectionId })
       .from(healthIntegration)
-      .where(and(eq(healthIntegration.userId, userId), eq(healthIntegration.provider, "google")));
+      .where(own(userId)).for("update");
 
     const isSameAccount = existing?.providerId && healthUserId
       ? existing.providerId === healthUserId
-      : Boolean(existing?.accountLabel && accountLabel && existing.accountLabel.trim().toLowerCase() === accountLabel.trim().toLowerCase());
+      : Boolean(existing?.accountLabel && verifiedEmail && existing.accountLabel.trim().toLowerCase() === verifiedEmail);
     if (existing && !isSameAccount) {
-      throw new NutritionError("A different Google Health account is already linked. Disconnect it in Settings before switching accounts.", 409);
+      throw new NutritionError("Choose the same Google account you previously linked to FitnessTrackr.", 409);
+    }
+    if (!existing) {
+      const mode = googleAccessMode();
+      if (mode === "disabled") throw new NutritionError("New Google Health connections are currently paused.", 409);
+      if (mode === "invite-only") {
+        const request = await googleAccessRequestFor(tx, userId, true);
+        if (request?.status !== "approved") throw new NutritionError("Request Google Health early access in Settings first.", 403);
+        if (!verifiedEmail || verifiedEmail !== request.googleEmail) {
+          throw new NutritionError("Choose the Google account approved for early access and try again.", 403);
+        }
+      }
     }
 
+    const connectionId = randomBytes(16).toString("hex");
     await tx
       .insert(healthIntegration)
       .values({
         userId,
         provider: "google",
         credential: seal(grant, userId),
+        connectionId,
         accountLabel,
         externalUserId: healthUserId ?? null,
         status: "connected",
@@ -237,14 +266,20 @@ export async function connectGoogle(db: AuthDatabase, userId: string, code: stri
         target: [healthIntegration.userId, healthIntegration.provider],
         set: {
           credential: seal(grant, userId),
-          accountLabel,
+          accountLabel: verifiedEmail ?? existing?.accountLabel ?? accountLabel,
           ...(healthUserId ? { externalUserId: healthUserId } : {}),
-          connectionId: randomBytes(16).toString("hex"),
+          connectionId,
+          mealSyncLeasedUntil: null,
           status: "connected",
           lastSync: isSameAccount ? existing?.lastSync ?? null : null,
           lastError: null,
         },
       });
+    if (existing) {
+      await tx.update(googleMealSync).set({ connectionId, leasedUntil: null }).where(and(
+        eq(googleMealSync.userId, userId), eq(googleMealSync.connectionId, existing.connectionId),
+      ));
+    }
     await tx
       .insert(nutritionPreference)
       .values({
@@ -1436,7 +1471,9 @@ export async function googleStatus(db: AuthDatabase, userId: string) {
   }
 
   const jobs = await db.select({ state: googleMealSync.state, lastError: googleMealSync.lastError, updatedAt: googleMealSync.updatedAt, verifiedAt: googleMealSync.verifiedAt }).from(googleMealSync).where(eq(googleMealSync.userId, userId));
+  const access = await googleAccessRequestFor(db, userId);
   return {
+    access: { mode: googleAccessMode(), status: access?.status ?? null, email: access?.googleEmail ?? null },
     mealSync: { pending: jobs.filter((job) => job.state === "pending").length, failed: jobs.filter((job) => job.state === "error").length,
       verified: jobs.filter((job) => job.state === "synced" && job.verifiedAt).length,
       lastVerifiedAt: jobs.filter((job) => job.verifiedAt).sort((a, b) => b.verifiedAt!.getTime() - a.verifiedAt!.getTime())[0]?.verifiedAt?.toISOString() ?? null,
@@ -1455,22 +1492,36 @@ export async function googleStatus(db: AuthDatabase, userId: string) {
   };
 }
 
+async function freshGoogleGrant(db: AuthDatabase, linked: typeof healthIntegration.$inferSelect) {
+  if (linked.status === GOOGLE_RECONNECT_REQUIRED) throw new GoogleReconnectRequired();
+  const grant = tokens.parse(unseal(linked.credential, linked.userId));
+  if (grant.expiresAt >= Date.now() + 60000) return grant;
+
+  const sameCredential = and(own(linked.userId), eq(healthIntegration.connectionId, linked.connectionId),
+    eq(healthIntegration.credential, linked.credential));
+  try {
+    const refreshed = await exchange({ grant_type: "refresh_token", refresh_token: grant.refreshToken }, grant);
+    await db.update(healthIntegration).set({ credential: seal(refreshed, linked.userId) })
+      .where(and(sameCredential, ne(healthIntegration.status, GOOGLE_RECONNECT_REQUIRED)));
+    return refreshed;
+  } catch (error) {
+    if (error instanceof GoogleReconnectRequired) {
+      await db.transaction(async (tx) => {
+        const [changed] = await tx.update(healthIntegration)
+          .set({ status: GOOGLE_RECONNECT_REQUIRED, lastError: error.message })
+          .where(and(sameCredential, ne(healthIntegration.status, GOOGLE_RECONNECT_REQUIRED)))
+          .returning({ connectionId: healthIntegration.connectionId });
+        if (changed) await queueGoogleAccessNotice(tx, linked.userId, "reconnect", changed.connectionId);
+      });
+    }
+    throw error;
+  }
+}
+
 export async function getFreshGrant(db: AuthDatabase, userId: string) {
   const [linked] = await db.select().from(healthIntegration).where(own(userId));
   if (!linked) throw new NutritionError("Connect Google Health first.", 409);
-  let grant = tokens.parse(unseal(linked.credential, userId));
-  let refreshed = false;
-  if (grant.expiresAt < Date.now() + 60000) {
-    grant = await exchange({ grant_type: "refresh_token", refresh_token: grant.refreshToken }, grant);
-    refreshed = true;
-  }
-  if (refreshed) {
-    await db
-      .update(healthIntegration)
-      .set({ credential: seal(grant, userId) })
-      .where(and(own(userId), eq(healthIntegration.credential, linked.credential)));
-  }
-  return { linked, grant };
+  return { linked, grant: await freshGoogleGrant(db, linked) };
 }
 
 const inFlightGoogleSync = new Map<string, Promise<{
@@ -1504,12 +1555,7 @@ async function runSyncGoogle(db: AuthDatabase, userId: string, from: string, to:
   if (!linked) throw new NutritionError("Connect Google Health first.", 409);
 
   try {
-    let grant = tokens.parse(unseal(linked.credential, userId));
-    let tokenRefreshed = false;
-    if (grant.expiresAt < Date.now() + 60000) {
-      grant = await exchange({ grant_type: "refresh_token", refresh_token: grant.refreshToken }, grant);
-      tokenRefreshed = true;
-    }
+    const grant = await freshGoogleGrant(db, linked);
 
     const readings = new Map<string, Partial<Record<Field, number>>>();
     const tz = (await nutritionData(db, userId).settings()).timezone;
@@ -1671,6 +1717,7 @@ async function runSyncGoogle(db: AuthDatabase, userId: string, from: string, to:
       if (!current || current.connectionId !== linked.connectionId) {
         throw new NutritionError("The Google connection changed. Retry the sync.", 409);
       }
+      if (current.status === GOOGLE_RECONNECT_REQUIRED) throw new GoogleReconnectRequired();
       await tx
         .delete(dailyEnergy)
         .where(and(eq(dailyEnergy.userId, userId), eq(dailyEnergy.source, "google"), gte(dailyEnergy.day, from), lte(dailyEnergy.day, through)));
@@ -1832,7 +1879,6 @@ async function runSyncGoogle(db: AuthDatabase, userId: string, from: string, to:
       await tx
         .update(healthIntegration)
         .set({
-          ...(tokenRefreshed ? { credential: seal(grant, userId) } : {}),
           ...(resolvedHealthUserId && resolvedHealthUserId !== linked.externalUserId
             ? { externalUserId: resolvedHealthUserId }
             : {}),
@@ -1861,11 +1907,12 @@ async function runSyncGoogle(db: AuthDatabase, userId: string, from: string, to:
       diagnostics,
     };
   } catch (error) {
+    if (error instanceof GoogleReconnectRequired) throw error;
     const message = error instanceof Error ? error.message : "Sync failed.";
     await db
       .update(healthIntegration)
       .set({ status: "sync_failed", lastError: message.slice(0, 240) })
-      .where(and(own(userId), eq(healthIntegration.connectionId, linked.connectionId)));
+      .where(and(own(userId), eq(healthIntegration.connectionId, linked.connectionId), ne(healthIntegration.status, GOOGLE_RECONNECT_REQUIRED)));
     throw error;
   }
 }
@@ -1874,7 +1921,7 @@ export async function syncGoogleAllUsers(db: AuthDatabase) {
   const connected = await db
     .select({ userId: healthIntegration.userId })
     .from(healthIntegration)
-    .where(eq(healthIntegration.provider, "google"));
+    .where(and(eq(healthIntegration.provider, "google"), ne(healthIntegration.status, GOOGLE_RECONNECT_REQUIRED)));
 
   for (const row of connected) {
     try {

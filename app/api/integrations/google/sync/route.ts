@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { googleConfigured, googleStatus, syncGoogle } from "../../../../../lib/google-health";
+import { GoogleReconnectRequired, googleConfigured, googleStatus, syncGoogle } from "../../../../../lib/google-health";
 import { nutritionData, NutritionError } from "../../../../../lib/nutrition-data";
 import { addDays, historyInput, localDay } from "../../../../../lib/nutrition-model";
 import { isSameAllowedOrigin } from "../../../../../lib/origins";
@@ -38,6 +38,9 @@ export async function POST(request: Request) {
     const result = await syncGoogle(db, session.user.id, from, to);
     return json({ ...result, status: await googleStatus(db, session.user.id) });
   } catch (error) {
+    if (error instanceof GoogleReconnectRequired) {
+      return json({ message: error.message, status: await googleStatus(db, session.user.id) }, error.status);
+    }
     if (error instanceof NutritionError) return json({ message: error.message }, error.status);
     if (error instanceof z.ZodError) return json({ message: error.issues[0]?.message ?? "Invalid sync range." }, 400);
     return json({ message: "Could not sync Google Health right now." }, 500);

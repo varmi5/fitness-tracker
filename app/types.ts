@@ -34,6 +34,7 @@ export type FoodLibrary = Awaited<ReturnType<ReturnType<typeof nutritionData>["l
 export type AuditEntry = Awaited<ReturnType<ReturnType<typeof nutritionData>["recentAudit"]>>[number];
 
 export interface GoogleIntegrationStatus {
+  access?: { mode: "invite-only" | "public" | "disabled"; status: "pending" | "approved" | "revoked" | null; email: string | null };
   available: boolean;
   connected: boolean;
   accountLabel: string | null;
