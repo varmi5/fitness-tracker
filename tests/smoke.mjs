@@ -16,7 +16,7 @@ const code = randomBytes(24).toString("hex");
 const password = randomBytes(24).toString("hex");
 const email = "owner@example.test";
 const env = {
-  ...process.env, FITNESS_BACKGROUND_WORKER: "false", HOSTNAME: "127.0.0.1", PORT: "3088", SIGNUP_MODE: "closed",
+  ...process.env, FITNESS_BACKGROUND_WORKER: "false", HOSTNAME: "127.0.0.1", PORT: "3088", SIGNUP_MODE: "closed", FITNESS_PUBLIC_HOME_ENABLED: "",
   BETTER_AUTH_URL: origin, SETUP_CODE: code,
   BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
   PG_POOL_MAX: "4",
@@ -58,6 +58,10 @@ try {
   assert.equal(page?.status, 200);
   assert.match(await page.text(), /Create owner account/);
   assert.match(page.headers.get("content-security-policy"), /frame-ancestors 'none'/);
+  const defaultHome = await fetch(url("/"));
+  assert.equal(defaultHome.headers.get("x-fitness-app-shell"), "1");
+  assert.match(await defaultHome.text(), /Opening FitnessTrackr/);
+  assert.equal((await fetch(url("/welcome/chatgpt-meal-log.webp"))).status, 404);
   const post = (path, data, headers = {}) => fetch(url(path), {
     method: "POST",
     headers: { "Content-Type": "application/json", Origin: origin, ...headers },
@@ -124,7 +128,7 @@ try {
   app = spawn(process.execPath, [
     "--import", "./tests/mock-signup-providers.mjs", ".next/standalone/server.js",
   ], { stdio: ["ignore", "inherit", "inherit"], env: {
-    ...env, SIGNUP_MODE: "open", RESEND_API_KEY: "local-test", EMAIL_FROM: "fitness@example.test",
+    ...env, SIGNUP_MODE: "open", FITNESS_PUBLIC_HOME_ENABLED: "true", RESEND_API_KEY: "local-test", EMAIL_FROM: "fitness@example.test",
     TURNSTILE_SECRET_KEY: "local-test", NEXT_PUBLIC_TURNSTILE_SITE_KEY: "local-test",
     FITNESS_TEST_EMAIL: verificationFile, INVITE_CODE: "",
     CANNY_API_KEY: "test-canny", CANNY_FEEDBACK_BOARD_ID: "test-board", CANNY_FEEDBACK_AUTHOR_ID: "test-author",
@@ -136,6 +140,24 @@ try {
   assert.match(signupHtml, /Create your FitnessTrackr account/);
   assert.doesNotMatch(signupHtml, /name="invite"/);
   assert.match(signupPage.headers.get("content-security-policy"), /challenges\.cloudflare\.com/);
+  const welcome = await fetch(url("/"));
+  assert.equal(welcome.status, 200);
+  assert.match(welcome.headers.get("cache-control"), /private.*no-store/);
+  assert.equal(welcome.headers.get("x-fitness-app-shell"), null);
+  const welcomeHtml = await welcome.text();
+  assert.match(welcomeHtml, /See it in a real chat/);
+  assert.match(welcomeHtml, /href="\/sign-in"/);
+  assert.match(welcomeHtml, /Create an account/);
+  assert.doesNotMatch(welcomeHtml, /Opening FitnessTrackr/);
+  const expiredSession = await fetch(url("/"), { headers: { Cookie: "better-auth.session_token=invalid" } });
+  assert.match(await expiredSession.text(), /See it in a real chat/);
+  const signedInHome = await fetch(url("/"), { headers: { Cookie: cookie } });
+  assert.match(await signedInHome.text(), /Opening FitnessTrackr/);
+  const signIn = await fetch(url("/sign-in"));
+  assert.equal(signIn.status, 200);
+  assert.match(signIn.headers.get("cache-control"), /private.*no-store/);
+  assert.match(await signIn.text(), /Welcome back/);
+  assert.equal((await fetch(url("/welcome/chatgpt-meal-log.webp"))).status, 200);
   assert.equal((await post("/api/auth/sign-in/email", { email, password })).status, 200);
 
   const member = { name: "Member", email: "member@example.test", password };

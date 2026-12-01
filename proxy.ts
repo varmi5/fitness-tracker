@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { publicHomeEnabled } from "./lib/instance-config";
 import {
   getAllowedOrigins,
   getPrimaryOrigin,
@@ -7,6 +8,11 @@ import {
 } from "./lib/origins";
 
 export function proxy(request: NextRequest) {
+  const pathname = request.nextUrl.pathname;
+  const marketing = publicHomeEnabled();
+  if (pathname.startsWith("/welcome/") && !marketing) {
+    return new NextResponse(null, { status: 404, headers: { "Cache-Control": "private, no-store" } });
+  }
   const primaryOrigin = getPrimaryOrigin();
   const allowedOrigins = getAllowedOrigins();
   const reqOrigin = resolveRequestOrigin(request, allowedOrigins, primaryOrigin);
@@ -42,6 +48,7 @@ export function proxy(request: NextRequest) {
   response.headers.set("Referrer-Policy", "no-referrer");
   response.headers.set("X-Content-Type-Options", "nosniff");
   response.headers.set("Cache-Control", "private, no-store");
+  if (pathname === "/" && !marketing) response.headers.set("X-Fitness-App-Shell", "1");
   if (request.nextUrl.pathname.startsWith("/share/physique/")) {
     response.headers.set("X-Robots-Tag", "noindex, nofollow");
   } else if (isLegacyHost) {
@@ -53,6 +60,8 @@ export function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     "/",
+    "/sign-in",
+    "/welcome/:path*",
     "/connect",
     "/privacy",
     "/terms",

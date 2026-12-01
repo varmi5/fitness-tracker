@@ -18,6 +18,7 @@ Set these in the application’s **Environment Variables** as runtime variables.
 | `BETTER_AUTH_URL` | The public HTTPS Fitness origin |
 | `BETTER_AUTH_SECRET` | A securely generated, private value of at least 32 characters |
 | `SIGNUP_MODE` | Closed for owner-only use |
+| `FITNESS_PUBLIC_HOME_ENABLED` | Optional. Set to `true` to show the marketing homepage to signed-out visitors. Self-hosted installs default to the existing sign-in. |
 | `SETUP_CODE` | A separate random value of at least 24 characters |
 
 After reaching the setup page on HTTPS, create the owner and remove `SETUP_CODE` from Coolify. Fitness permanently retires the code on successful owner creation. The container applies pending database migrations on start when `DATABASE_URL` is configured.

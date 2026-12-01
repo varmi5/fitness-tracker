@@ -1,10 +1,12 @@
 # Startup, diary caching and deployments
 
-The root document is a generic shell. Health data comes from the authenticated,
-private, no-store `/api/bootstrap` endpoint. On reopening, the client first checks
-the Better Auth session, then displays that account's saved snapshot while
-refreshing it. A network connection is still needed to verify identity on a cold
-launch: this is not unrestricted offline sign-in. Transient bootstrap failures
+The root route serves a generic app shell by default. Set
+`FITNESS_PUBLIC_HOME_ENABLED=true` to serve the marketing homepage to signed-out
+visitors. The opt-in mode uses `private, no-store` for HTML and skips service
+worker shell caching. Health data comes from the authenticated, private,
+no-store `/api/bootstrap` endpoint. On reopening, the client checks the Better
+Auth session before displaying that account's saved snapshot while refreshing it.
+A network connection verifies identity on a cold launch. Transient bootstrap failures
 leave saved data visible with a retry action. Confirmed measurements, diary
 changes and active-day health results also update the startup snapshot. A
 startup request already in flight preserves newer confirmed changes for the
