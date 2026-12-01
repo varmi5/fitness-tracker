@@ -65,6 +65,7 @@ import {
   nutritionPreference,
   profile,
   savedFood,
+  user,
 } from "./schema";
 import { macroTargetInput, resolveMacroTargets, rebalanceMacros, type MacroPlan } from "./macro-targets";
 import { queueGoogleMeal } from "./google-sync-queue";
@@ -252,6 +253,18 @@ export async function upsertSyncedWeight(
     set: { value: weightKg, note },
     setWhere: sql`${measurement.note} LIKE 'Synced%' OR ${measurement.note} LIKE 'Imported%'`,
   });
+}
+
+export async function hasGarminPersonalData(
+  db: Parameters<Parameters<AuthDatabase["transaction"]>[0]>[0], userId: string,
+) {
+  const imported = sql<boolean>`${sql.join(
+    [dailyEnergy, dailyRecovery, dailyWorkout, sleepSession].map((table) => sql`EXISTS (
+      SELECT 1 FROM ${table} WHERE ${table.userId} = ${userId} AND ${table.source} = 'garmin_personal'
+    )`), sql` OR `,
+  )}`;
+  const [result] = await db.select({ imported }).from(user).where(eq(user.id, userId));
+  return result?.imported === true;
 }
 
 export function nutritionData(db: AuthDatabase, userId: string) {

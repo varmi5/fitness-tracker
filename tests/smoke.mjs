@@ -110,6 +110,11 @@ try {
   const mealJson = await mealRes.json();
   assert.equal(mealJson.dailyTotals.calories, 257);
   assert.equal(mealJson.remainingCalorieAllowance, 1643);
+  const mfpImport = { action: "import-myfitnesspal", rawText: "Date,Meal,Calories,Protein (g)\n2026-11-17,Lunch,600,30\n2026-10-13,Dinner,500,25" };
+  assert.deepEqual(await (await post("/api/nutrition", mfpImport, { Cookie: cookie })).json(), { mealsImported: 1, daysSkipped: 1 });
+  assert.deepEqual(await (await post("/api/nutrition", mfpImport, { Cookie: cookie })).json(), { mealsImported: 0, daysSkipped: 1 });
+  const importedDay = await (await fetch(url("/api/nutrition?day=2026-10-13"), { headers: { Cookie: cookie } })).json();
+  assert.equal(importedDay.totals.calories, 500);
   assert.equal((await fetch(url("/api/nutrition/barcode?code=bad"), { headers: { Cookie: cookie } })).status, 400);
   assert.equal((await fetch(url("/.well-known/oauth-protected-resource/mcp"))).status, 404);
   assert.equal((await fetch(url("/mcp"), { method: "POST" })).status, 404);
@@ -204,6 +209,9 @@ try {
   assert.equal(memberSignIn.status, 200);
   let memberCookie = memberSignIn.headers.getSetCookie().map((header) => header.split(";")[0]).join("; ");
   assert.ok(memberCookie);
+  assert.equal((await post("/api/nutrition", { action: "sync-garmin-personal" }, { Cookie: memberCookie })).status, 403);
+  const memberImportDay = await (await fetch(url("/api/nutrition?day=2026-10-13"), { headers: { Cookie: memberCookie } })).json();
+  assert.deepEqual(memberImportDay.meals, []);
   console.log("Public signup, bot challenge rejection and replay protection, and verified member sign-in passed with simulated providers.");
 
   const resetPage = await fetch(url("/reset-password"));

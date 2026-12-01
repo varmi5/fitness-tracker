@@ -50,6 +50,7 @@ export async function getAppBootstrap(requestHeaders: Headers): Promise<InitialA
 
         userName: session.user.name || session.user.email || null,
         isOwner: session.user.role === "owner",
+        garminPersonalAvailable: session.user.role === "owner" && Boolean(process.env.GARMIN_PERSONAL_API_KEY?.trim()),
         tracker,
         settings: home.settings,
         today: home.calendarToday,

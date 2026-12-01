@@ -1,6 +1,6 @@
 import { logDiaryLoadFailure } from "../../../lib/diary-load-diagnostics";
 import { macroTargetInput } from "../../../lib/macro-targets";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray, isNull, notLike, or } from "drizzle-orm";
 import { z } from "zod";
 import {
   googleStatus,
@@ -8,11 +8,15 @@ import {
   pushWeightToGoogle,
 } from "../../../lib/google-health";
 import { NutritionError, nutritionData, preferencesInput, targetInput } from "../../../lib/nutrition-data";
-import { energyInput, historyInput, logMealInput, templateInput, updateMealInput } from "../../../lib/nutrition-model";
+import { addDays, energyInput, historyInput, localDay, logMealInput, templateInput, updateMealInput } from "../../../lib/nutrition-model";
+import { fetchGarminPersonal } from "../../../lib/garmin-personal";
+import { parseMyFitnessPalNutrition } from "../../../lib/myfitnesspal";
+import { strainData } from "../../../lib/strain-data";
+import { withWearableSyncSlot } from "../../../lib/wearable-sync-queue";
 import { mcpResource } from "../../../lib/mcp-config";
 import { isSameAllowedOrigin } from "../../../lib/origins";
 import { authConfigured, getAuth, getAuthConfig, getDatabase } from "../../../lib/runtime";
-import { mcpRevocation, oauthAccessToken, oauthConsent, oauthRefreshToken } from "../../../lib/schema";
+import { meal, mcpRevocation, oauthAccessToken, oauthConsent, oauthRefreshToken } from "../../../lib/schema";
 import { hevyStatus } from "../../../lib/hevy";
 import { openWearablesStatus } from "../../../lib/open-wearables";
 import { trackerData } from "../../../lib/tracker-data";
@@ -34,6 +38,8 @@ const mutation = z.discriminatedUnion("action", [
   z.object({ action: z.literal("energy"), data: energyInput }),
   z.object({ action: z.literal("energy-import"), entries: z.array(energyInput).min(1).max(365) }),
   z.object({ action: z.literal("import-health-file"), rawText: z.string().min(1).max(2_000_000) }),
+  z.object({ action: z.literal("import-myfitnesspal"), rawText: z.string().min(1).max(500_000) }),
+  z.object({ action: z.literal("sync-garmin-personal") }),
   z.object({ action: z.literal("save-template"), data: templateInput }),
   z.object({ action: z.literal("remove-template"), id: z.uuid() }),
   z.object({ action: z.literal("revoke-mcp") }),
@@ -159,6 +165,36 @@ export async function POST(request: Request) {
         const prefs = await data.settings();
         const parsed = parseSavedHealthImport(input.rawText, prefs.timezone);
         return json(await data.importHealthRecords(parsed));
+      }
+      case "sync-garmin-personal": {
+        if (user.role !== "owner") return json({ message: "Garmin Personal sync is available to the owner." }, 403);
+        const key = process.env.GARMIN_PERSONAL_API_KEY?.trim();
+        if (!key) return json({ message: "Set GARMIN_PERSONAL_API_KEY on your server to enable Garmin Personal sync." }, 503);
+        const prefs = await data.settings();
+        const today = localDay(new Date(), prefs.timezone);
+        return json(await withWearableSyncSlot(async () => {
+          const records = await fetchGarminPersonal(key, addDays(today, -13), today);
+          const result = await data.importHealthRecords(records);
+          const days = new Set([...records.energyEntries, ...records.workoutEntries].map((record) => record.day));
+          const strain = strainData(db, user.id);
+          for (const day of days) await strain.computeDay(day).catch(() => null);
+          return result;
+        }));
+      }
+      case "import-myfitnesspal": {
+        const entries = parseMyFitnessPalNutrition(input.rawText);
+        const dates = [...new Set(entries.map((entry) => entry.day))];
+        const existing = await db.selectDistinct({ day: meal.localDay }).from(meal)
+          .where(and(eq(meal.userId, user.id), inArray(meal.localDay, dates),
+            or(isNull(meal.idempotencyKey), notLike(meal.idempotencyKey, "myfitnesspal:%"))));
+        const blockedDays = new Set(existing.map(({ day }) => day));
+        let mealsImported = 0;
+        for (const entry of entries) {
+          if (blockedDays.has(entry.day)) continue;
+          const result = await data.log(entry, {});
+          if (!result.deduplicated) mealsImported++;
+        }
+        return json({ mealsImported, daysSkipped: blockedDays.size });
       }
       case "save-template":
         return json(await data.saveTemplate(input.data));

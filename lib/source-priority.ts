@@ -6,6 +6,7 @@ export const DEFAULT_RECOVERY_PRIORITY = [
   "oura",
   "whoop",
   "apple",
+  "garmin_personal",
   "garmin",
   "health_connect",
   "samsung",
@@ -18,6 +19,7 @@ export const DEFAULT_RECOVERY_PRIORITY = [
 
 export const DEFAULT_WORKOUT_PRIORITY = [
   "apple",
+  "garmin_personal",
   "garmin",
   "polar",
   "suunto",
@@ -35,6 +37,7 @@ export const DEFAULT_ENERGY_PRIORITY = [
   "google",
   "apple",
   "health_connect",
+  "garmin_personal",
   "garmin",
   "samsung",
   "oura",
@@ -52,6 +55,7 @@ const SOURCE_LABELS: Record<string, string> = {
   health_connect: "Health Connect",
   samsung: "Samsung Health",
   garmin: "Garmin",
+  garmin_personal: "Garmin Personal",
   whoop: "Whoop",
   oura: "Oura",
   polar: "Polar",

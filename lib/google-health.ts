@@ -4,7 +4,7 @@ import { createCipheriv, createDecipheriv, createHash, createPublicKey, randomBy
 import { and, asc, eq, gt, gte, inArray, isNull, lte, ne } from "drizzle-orm";
 import { z } from "zod";
 import type { AuthDatabase } from "./auth";
-import { NutritionError, nutritionData, upsertSyncedWeight, type MealRecord } from "./nutrition-data";
+import { hasGarminPersonalData, NutritionError, nutritionData, upsertSyncedWeight, type MealRecord } from "./nutrition-data";
 import {
   addDays,
   DEFAULT_TIMEZONE,
@@ -2723,7 +2723,7 @@ export async function disconnectGoogle(db: AuthDatabase, userId: string) {
     await tx.delete(dailyStrain).where(eq(dailyStrain.userId, userId));
     const [openWearables] = await tx.select({ id: healthIntegration.userId }).from(healthIntegration)
       .where(and(eq(healthIntegration.userId, userId), eq(healthIntegration.provider, "open_wearables"), eq(healthIntegration.status, "connected")));
-    if (!openWearables) await tx
+    if (!openWearables && !(await hasGarminPersonalData(tx, userId))) await tx
       .insert(nutritionPreference)
       .values({
         userId,
