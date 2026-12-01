@@ -283,7 +283,7 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
   const [trendsMetric, setTrendsMetric] = useState<TrendMetricKind | null>(null);
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [dataSourcesOpen, setDataSourcesOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState<false | "profile" | "notifications" | "google">(false);
+  const [settingsOpen, setSettingsOpen] = useState<false | "profile" | "notifications" | "google" | "passkeys">(false);
   const [onboardingOpen, setOnboardingOpen] = useState(Boolean(initial.settings.needsOnboarding));
   const [onboardingInitialStep, setOnboardingInitialStep] = useState(1);
   const [bodySubPage, setBodySubPage] = useState<"physique" | null>(null);
@@ -559,8 +559,9 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
     const reqTab = params.get("tab");
     if (reqTab === "Settings") {
       const openGoogle = params.get("integration") === "google";
-      if (openGoogle) setOnboardingOpen(false);
-      setSettingsOpen(openGoogle ? "google" : "profile");
+      const openPasskeys = params.get("security") === "passkeys";
+      if (openGoogle || openPasskeys) setOnboardingOpen(false);
+      setSettingsOpen(openGoogle ? "google" : openPasskeys ? "passkeys" : "profile");
     } else if (reqTab === "Measurements" || reqTab === "Body") {
       setTab("Body");
     } else if (reqTab === "Home" || reqTab === "Today") {
@@ -1641,12 +1642,14 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
             <SettingsView
               openNotifications={settingsOpen === "notifications"}
               openGoogle={settingsOpen === "google"}
+              openPasskeys={settingsOpen === "passkeys"}
               today={today}
               day={homeDaily}
               pulse={pulseInsights}
               dataSourcesOpen={dataSourcesOpen}
               setDataSourcesOpen={setDataSourcesOpen}
               userName={initial.userName}
+              isOwner={initial.isOwner}
               tracker={tracker}
               settings={settings}
               google={google}

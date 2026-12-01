@@ -49,6 +49,7 @@ export async function getAppBootstrap(requestHeaders: Headers): Promise<InitialA
     userId,
 
         userName: session.user.name || session.user.email || null,
+        isOwner: session.user.role === "owner",
         tracker,
         settings: home.settings,
         today: home.calendarToday,

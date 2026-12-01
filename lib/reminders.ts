@@ -3,6 +3,7 @@ import { and, asc, eq, isNull, lte, or, sql } from "drizzle-orm";
 import webpush from "web-push";
 import { z } from "zod";
 import type { AuthDatabase } from "./auth";
+import { googleAccessMode } from "./google-early-access";
 import { GOOGLE_RECONNECT_REQUIRED, seal, unseal } from "./google-health";
 import { localDay, localTime } from "./nutrition-model";
 import { loadStreaks } from "./streaks";
@@ -87,7 +88,7 @@ async function googleNoticeIsCurrent(db: AuthDatabase, notice: typeof googleAcce
   if (notice.kind === "reconnect") {
     return linked[0]?.status === GOOGLE_RECONNECT_REQUIRED && notice.eventKey === `reconnect:${linked[0].id}`;
   }
-  if (linked.length) return false;
+  if (linked.length || googleAccessMode() !== "invite-only") return false;
   const [request] = await db.select({ revision: googleAccessRequest.revision, status: googleAccessRequest.status })
     .from(googleAccessRequest).where(eq(googleAccessRequest.userId, notice.userId));
   return request?.status === "approved" && notice.eventKey === `approved:${request.revision}`;

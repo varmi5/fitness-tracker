@@ -17,7 +17,7 @@ export const earlyAccessAction = z.discriminatedUnion("action", [
 ]);
 
 export function googleAccessMode(): GoogleAccessMode {
-  const mode = process.env.GOOGLE_HEALTH_ACCESS_MODE;
+  const mode = process.env.GOOGLE_HEALTH_ACCESS_MODE?.trim() || "public";
   return mode === "public" || mode === "disabled" ? mode : "invite-only";
 }
 
@@ -82,7 +82,9 @@ export async function claimGoogleInviteNotice(db: AuthDatabase, userId: string) 
 
 export async function googleAccessQueue(db: AuthDatabase) {
   const [requests, links] = await Promise.all([
-    db.select().from(googleAccessRequest).orderBy(asc(googleAccessRequest.requestedAt)).limit(500),
+    googleAccessMode() === "invite-only"
+      ? db.select().from(googleAccessRequest).orderBy(asc(googleAccessRequest.requestedAt)).limit(500)
+      : [],
     db.select({
       userId: healthIntegration.userId, accountLabel: healthIntegration.accountLabel,
       connectionId: healthIntegration.connectionId, status: healthIntegration.status, lastSync: healthIntegration.lastSync,

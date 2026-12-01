@@ -3,7 +3,7 @@ import { headers } from "next/headers";
 import { ArrowLeft } from "lucide-react";
 import { feedbackAreas, feedbackInbox, feedbackUser, recentFeedback, type FeedbackStatus } from "../../lib/feedback";
 import { feedbackIntegrations } from "../../lib/feedback-integrations";
-import { googleAccessQueue } from "../../lib/google-early-access";
+import { googleAccessMode, googleAccessQueue } from "../../lib/google-early-access";
 import { getDatabase } from "../../lib/runtime";
 import { GoogleAccessQueue } from "./google-access-queue";
 import { getInstanceConfig } from "../../lib/instance-config";
@@ -49,6 +49,7 @@ export default async function Support({ searchParams }: {
       <section className="support-section" aria-labelledby="support-title">
         <div className="support-intro">
           <h1 id="support-title">FitnessTrackr support</h1>
+          {owner && <p>Signed in as owner · {viewer.email}</p>}
           <p>Report a problem or suggest an improvement. Your feedback goes directly to the app owner.</p>
         </div>
         {viewer ? <FeedbackForm areas={feedbackAreas} /> : (
@@ -77,7 +78,7 @@ export default async function Support({ searchParams }: {
         </section>
       )}
 
-      {owner && <GoogleAccessQueue initial={access} asOf={Date.now()} />}
+      {owner && <GoogleAccessQueue initial={access} asOf={Date.now()} inviteOnly={googleAccessMode() === "invite-only"} />}
 
       {integrations && (
         <section id="inbox" className="support-section support-inbox" aria-labelledby="support-inbox">

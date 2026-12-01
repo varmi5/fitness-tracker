@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
+import { googleAccessMode } from "../../../../../lib/google-early-access";
 import { connectGoogle, googleConfigured, syncGoogle } from "../../../../../lib/google-health";
 import { nutritionData, NutritionError } from "../../../../../lib/nutrition-data";
 import { addDays, localDay } from "../../../../../lib/nutrition-model";
@@ -49,9 +50,11 @@ export async function GET(request: Request) {
   }
   const returnTo = stateResult.data.returnTo;
   if (url.searchParams.has("error") || !code) {
-    return back({ google: "error", reason: url.searchParams.get("error") === "access_denied"
+    if (url.searchParams.get("error") !== "access_denied") return back({ google: "error", reason: "cancelled" }, returnTo);
+    const reason = googleAccessMode() === "invite-only"
       ? "Google did not grant access. Choose your approved Google account or check its Google access settings."
-      : "cancelled" }, returnTo);
+      : "Google did not grant access. Try the Google account you use with Fitbit or Google Health.";
+    return back({ google: "error", reason }, returnTo);
   }
 
   try {

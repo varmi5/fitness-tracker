@@ -34,6 +34,7 @@ Add these runtime variables in Coolify when ready to enable the private ChatGPT 
 | `FITNESS_MCP_ENABLED` | Set to `true` to expose `/mcp` and OAuth 2.1 endpoints |
 | `GOOGLE_HEALTH_CLIENT_ID` | OAuth Client ID from Google Cloud with Google Health API enabled |
 | `GOOGLE_HEALTH_CLIENT_SECRET` | OAuth Client Secret from Google Cloud |
+| `GOOGLE_HEALTH_ACCESS_MODE` | Defaults to `public` for direct OAuth. Use `invite-only` if the Google project uses a test-user allowlist or `disabled` to pause new connections. |
 | `FITNESS_INTEGRATION_KEY` | 64-hex-character key (`openssl rand -hex 32`) for AES-256-GCM token encryption |
 
 Authorized Google OAuth redirect URI: `https://<your-fitness-domain>/api/integrations/google/callback`.

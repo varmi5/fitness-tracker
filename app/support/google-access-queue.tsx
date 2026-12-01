@@ -23,10 +23,10 @@ function activity(row: Row, now: number) {
   return row.status === "revoked" ? "Closed" : row.status === "pending" ? "Pending" : "Approved · no active link";
 }
 
-export function GoogleAccessQueue({ initial, asOf }: { initial: Row[]; asOf: number }) {
+export function GoogleAccessQueue({ initial, asOf, inviteOnly }: { initial: Row[]; asOf: number; inviteOnly: boolean }) {
   const [rows, setRows] = useState(initial);
   const [selected, setSelected] = useState<string[]>([]);
-  const [view, setView] = useState<"pending" | "review" | "all">("pending");
+  const [view, setView] = useState<"pending" | "review" | "all">(inviteOnly ? "pending" : "all");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -81,11 +81,13 @@ export function GoogleAccessQueue({ initial, asOf }: { initial: Row[]; asOf: num
   return (
     <section id="google-access" className="support-section" aria-labelledby="google-access-heading">
       <div className="support-intro">
-        <h2 id="google-access-heading">Google Health early access</h2>
-        <p>Review requested accounts and the Google connections FitnessTrackr can see. Check the Google Cloud Audience page for the full tester list and quota.</p>
+        <h2 id="google-access-heading">{inviteOnly ? "Google Health early access" : "Google Health connections"}</h2>
+        <p>{inviteOnly
+          ? "Review requests, connected accounts and their last successful sync."
+          : "Review connected Google accounts and their last successful sync."}</p>
       </div>
       <div className="support-actions" role="group" aria-label="Google access filters">
-        <button type="button" className="secondary compact" aria-pressed={view === "pending"} onClick={() => setView("pending")}>Pending ({pending.length})</button>
+        {inviteOnly && <button type="button" className="secondary compact" aria-pressed={view === "pending"} onClick={() => setView("pending")}>Pending ({pending.length})</button>}
         <button type="button" className="secondary compact" aria-pressed={view === "review"} onClick={() => setView("review")}>Needs review ({review.length})</button>
         <button type="button" className="secondary compact" aria-pressed={view === "all"} onClick={() => setView("all")}>All ({rows.length})</button>
       </div>

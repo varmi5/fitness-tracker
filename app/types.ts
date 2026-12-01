@@ -74,6 +74,7 @@ export interface OpenWearablesIntegrationStatus {
 export interface InitialAppData {
   userId?: string;
   userName?: string | null;
+  isOwner?: boolean;
   tracker: TrackerSnapshot;
   settings: NutritionSettings;
   today: string;
