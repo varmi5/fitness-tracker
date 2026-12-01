@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { authClient } from "../../lib/auth-client";
 
-export function ResetPasswordForm({ token }: { token: string }) {
+export function ResetPasswordForm({ token, signInHref }: { token: string; signInHref: string }) {
   const [message, setMessage] = useState("");
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -31,7 +31,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
         setMessage("Could not reset the password. This link may have expired — request a new link below.");
       } else {
         setMessage("Password updated! Taking you to sign in…");
-        location.replace("/");
+        location.replace(signInHref);
       }
     } catch {
       setMessage("Could not reach FitnessTrackr.");

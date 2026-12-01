@@ -51,6 +51,29 @@ const tokens = z.object({
 });
 type Tokens = z.infer<typeof tokens>;
 
+function localDayStart(day: string, timezone: string): number {
+  const midnight = resolveLocalDateTime(day, "00:00", timezone).getTime();
+  const dayAt = (time: number) => localDay(new Date(time), timezone);
+  if (dayAt(midnight) >= day && dayAt(midnight - 1) < day) return midnight;
+
+  // Some timezones skip or repeat midnight on a clock change.
+  let before = midnight - 2 * 86_400_000;
+  let after = midnight + 2 * 86_400_000;
+  while (after - before > 1) {
+    const middle = Math.floor((before + after) / 2);
+    if (dayAt(middle) < day) before = middle;
+    else after = middle;
+  }
+  return after;
+}
+
+function localDayRange(from: string, endExclusive: string, timezone: string): [string, string] {
+  return [
+    new Date(localDayStart(from, timezone)).toISOString(),
+    new Date(localDayStart(endExclusive, timezone)).toISOString(),
+  ];
+}
+
 export function googleConfigured() {
   return Boolean(
     process.env.GOOGLE_HEALTH_CLIENT_ID &&
@@ -548,17 +571,19 @@ async function fetchRecoveryMetric(
 ) {
   const rows = new Map<string, number>();
   const snakeType = type.replaceAll("-", "_");
+  const [start, end] = type === "body-fat" || type === "run-vo2-max"
+    ? localDayRange(from, endExclusive, timezone) : [from, endExclusive];
   const primaryFilter =
     type === "body-fat"
-      ? `body_fat.sample_time.physical_time >= "${from}T00:00:00Z" AND body_fat.sample_time.physical_time < "${endExclusive}T00:00:00Z"`
+      ? `body_fat.sample_time.physical_time >= "${start}" AND body_fat.sample_time.physical_time < "${end}"`
       : type === "run-vo2-max"
-        ? `run_vo2_max.sample_time.physical_time >= "${from}T00:00:00Z" AND run_vo2_max.sample_time.physical_time < "${endExclusive}T00:00:00Z"`
+        ? `run_vo2_max.sample_time.physical_time >= "${start}" AND run_vo2_max.sample_time.physical_time < "${end}"`
         : `${snakeType}.date >= "${from}" AND ${snakeType}.date < "${endExclusive}"`;
   const fallbackFilter =
     type === "body-fat"
-      ? `body_fat.sample_time >= "${from}T00:00:00Z" AND body_fat.sample_time < "${endExclusive}T00:00:00Z"`
+      ? `body_fat.sample_time >= "${start}" AND body_fat.sample_time < "${end}"`
       : type === "run-vo2-max"
-        ? `sample_time.physical_time >= "${from}T00:00:00Z" AND sample_time.physical_time < "${endExclusive}T00:00:00Z"`
+        ? `sample_time.physical_time >= "${start}" AND sample_time.physical_time < "${end}"`
         : `date >= "${from}" AND date < "${endExclusive}"`;
 
   let activeFilter = primaryFilter;
@@ -1027,8 +1052,9 @@ export async function fetchHeartRateSamples(
   endExclusive: string,
   timezone = DEFAULT_TIMEZONE,
 ): Promise<{ samples: ParsedHeartRateSample[]; sourceFamily: string; pages: number }> {
-  const primaryFilter = `heart_rate.sample_time.physical_time >= "${from}T00:00:00Z" AND heart_rate.sample_time.physical_time < "${endExclusive}T00:00:00Z"`;
-  const fallbackFilter = `heart_rate.sample_time >= "${from}T00:00:00Z" AND heart_rate.sample_time < "${endExclusive}T00:00:00Z"`;
+  const [start, end] = localDayRange(from, endExclusive, timezone);
+  const primaryFilter = `heart_rate.sample_time.physical_time >= "${start}" AND heart_rate.sample_time.physical_time < "${end}"`;
+  const fallbackFilter = `heart_rate.sample_time >= "${start}" AND heart_rate.sample_time < "${end}"`;
 
   const fetchFamily = async (family: "google-wearables" | "all-sources") => {
     let pageToken: string | undefined;
@@ -1142,7 +1168,8 @@ export async function fetchStepIntervals(
 ): Promise<ParsedStepInterval[]> {
   let pageToken: string | undefined;
   const merged = new Map<string, ParsedStepInterval>();
-  const filter = `steps.interval.start_time >= "${from}T00:00:00Z" AND steps.interval.start_time < "${endExclusive}T00:00:00Z"`;
+  const [start, end] = localDayRange(from, endExclusive, timezone);
+  const filter = `steps.interval.start_time >= "${start}" AND steps.interval.start_time < "${end}"`;
 
   for (let page = 0; page < 20; page++) {
     const url = new URL(`${googleAPI}/dataTypes/steps/dataPoints:reconcile`);

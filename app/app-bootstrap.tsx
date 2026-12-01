@@ -6,7 +6,7 @@ import { createStartupCache, type StartupCacheUpdate } from "../lib/startup-cach
 import type { InitialAppData } from "./types";
 import { Login } from "./login";
 const Dashboard = dynamic(() => import("./dashboard").then(m => m.Dashboard), { loading: () => <p className="startup-status" role="status">Opening your diary…</p> });
-export function AppBootstrap({ signup }: { signup: boolean }) {
+export function AppBootstrap({ signup, redirectAnonymous = false }: { signup: boolean; redirectAnonymous?: boolean }) {
   const [snapshot, setSnapshot] = useState<{ data: InitialAppData; savedAt: number } | null>(null);
   const [login, setLogin] = useState(false);
   const [message, setMessage] = useState("Opening FitnessTrackr…");
@@ -35,6 +35,15 @@ export function AppBootstrap({ signup }: { signup: boolean }) {
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
+    async function endSession() {
+      authenticatedOwner.current = null;
+      startupCache.seed(null);
+      setSnapshot(null);
+      await clearBrowserCache();
+      if (!active) return;
+      if (redirectAnonymous) window.location.replace("/");
+      else setLogin(true);
+    }
     void (async () => {
       // Verify the browser session before rendering health data from local storage.
       let sessionResponse: Response | undefined;
@@ -45,7 +54,10 @@ export function AppBootstrap({ signup }: { signup: boolean }) {
       if (!sessionResponse?.ok) throw new Error("Could not verify your session. Check your connection and try again.");
       const session = await sessionResponse.json();
       if (!active) return;
-      if (!session?.user?.id) { authenticatedOwner.current = null; startupCache.seed(null); await clearBrowserCache(); setSnapshot(null); setLogin(true); return; }
+      if (!session?.user?.id) {
+        await endSession();
+        return;
+      }
       const owner = session.user.id as string;
       if (authenticatedOwner.current && authenticatedOwner.current !== owner) {
         startupCache.seed(null);
@@ -64,7 +76,10 @@ export function AppBootstrap({ signup }: { signup: boolean }) {
       const startedAt = startupCache.revision;
       const res = await fetch("/api/bootstrap", { cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]) });
       if (!active) return;
-      if (res.status === 401) { authenticatedOwner.current = null; startupCache.seed(null); await clearBrowserCache(); setSnapshot(null); setLogin(true); return; }
+      if (res.status === 401) {
+        await endSession();
+        return;
+      }
       if (!res.ok) throw new Error("Showing saved data. Refresh failed; try again when your connection is stable.");
       const fresh = await res.json() as InitialAppData;
       if (!active) return;
@@ -82,7 +97,7 @@ export function AppBootstrap({ signup }: { signup: boolean }) {
       setMessage("");
     })().catch(() => { if (active) setMessage("Unable to refresh. Check your connection, then tap Retry. Saved data is kept on this device."); });
     return () => { active = false; controller.abort(); };
-  }, [attempt, persistSnapshot, startupCache]);
+  }, [attempt, persistSnapshot, redirectAnonymous, startupCache]);
   if (login) return <Login signup={signup} />;
   return <>
     {message && <div className={snapshot ? "cache-status" : "startup-status"} role="status"><span>{message}</span>{!message.includes("…") && <button type="button" className="secondary compact" onClick={() => { setMessage("Refreshing…"); setAttempt(n => n + 1); }}>Retry</button>}</div>}

@@ -6,10 +6,17 @@ import { Fingerprint } from "lucide-react";
 import { McpBrandMark } from "../components/icons";
 import { authClient } from "../lib/auth-client";
 
-export function Login({ signup, oauth = false }: { signup: boolean; oauth?: boolean }) {
+export function Login({ signup, oauth = false, fromPublicHome = false }: {
+  signup: boolean; oauth?: boolean; fromPublicHome?: boolean;
+}) {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [reset, setReset] = useState(false);
+
+  function finishSignIn() {
+    if (fromPublicHome) location.replace("/");
+    else location.reload();
+  }
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -51,7 +58,7 @@ export function Login({ signup, oauth = false }: { signup: boolean; oauth?: bool
       if (result.error?.code === "EMAIL_NOT_VERIFIED") {
         setMessage("Verify your email before signing in. Check your inbox for the verification link.");
       } else if (result.error) setMessage("Could not sign in. Check your email and password.");
-      else location.reload();
+      else finishSignIn();
     } catch {
       setMessage("Could not reach FitnessTrackr. Try again.");
     } finally {
@@ -75,12 +82,13 @@ export function Login({ signup, oauth = false }: { signup: boolean; oauth?: bool
       try {
         const result = await authClient.signIn.passkey();
         if (result.error) setMessage("Could not sign in with a passkey.");
-        else if (result.data) location.reload();
+        else if (result.data) finishSignIn();
       } catch { setMessage("Passkey sign-in is unavailable."); }
     }}><Fingerprint size={19} /> Use a passkey</button>}
     {!oauth && signup && <button type="button" className="secondary wide" onClick={() => { setReset(!reset); setMessage(""); }}>{reset ? "Back to sign in" : "Forgot password?"}</button>}
     <p aria-live="polite">{message}</p>
     {oauth && signup && <Link href="/reset-password">Forgot password?</Link>}
     {!oauth && <Link href="/setup">{signup ? "Create an account" : "Owner setup"}</Link>}
+    {fromPublicHome && <Link href="/">Back to home</Link>}
   </main>;
 }

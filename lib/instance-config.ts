@@ -1,6 +1,10 @@
 import { mcpResource } from "./mcp-config";
 import { getMcpPublicOrigin, getPrimaryOrigin } from "./origins";
 
+export function publicHomeEnabled(): boolean {
+  return process.env.FITNESS_PUBLIC_HOME_ENABLED === "true";
+}
+
 export interface InstanceConfig {
   publicOrigin: string;
   mcpUrl: string;

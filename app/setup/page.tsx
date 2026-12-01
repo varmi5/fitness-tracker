@@ -1,5 +1,6 @@
 import { getSetupStatus, hasValidSetupCode, SETUP_NOT_CONFIGURED, SIGNUP_CLOSED } from "../../lib/owner-setup";
 import Link from "next/link";
+import { publicHomeEnabled } from "../../lib/instance-config";
 import { authConfigured, getAuthConfig, getDatabase } from "../../lib/runtime";
 import { OpenSignup } from "./open-signup";
 import { SetupForm } from "./setup-form";
@@ -20,7 +21,7 @@ export default async function SetupPage() {
       ) : status === "available" ? <SetupForm /> : (
         <p>{status === "unconfigured" ? SETUP_NOT_CONFIGURED : SIGNUP_CLOSED}</p>
       )}
-    <Link href="/">Back to sign in</Link>
+    <Link href={publicHomeEnabled() ? "/sign-in" : "/"}>Back to sign in</Link>
     </main>
   );
 }

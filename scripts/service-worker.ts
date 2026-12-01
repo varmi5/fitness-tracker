@@ -1,11 +1,22 @@
 import { CacheFirst, NetworkFirst, ExpirationPlugin, Serwist } from "serwist";
 
+const appShellCache = "fitness-app-shell-v2";
+
 const serwist = new Serwist({
   skipWaiting: true,
   clientsClaim: true,
   runtimeCaching: [{
     matcher: ({ request, sameOrigin, url }) => sameOrigin && request.mode === "navigate" && url.pathname === "/",
-    handler: new NetworkFirst({ cacheName: "fitness-public-shell-v1", networkTimeoutSeconds: 3, plugins: [new ExpirationPlugin({ maxEntries: 1, maxAgeSeconds: 7 * 86400 })] }),
+    handler: new NetworkFirst({
+      cacheName: appShellCache,
+      plugins: [{
+        async cacheWillUpdate({ response }) {
+          if (response.headers.get("X-Fitness-App-Shell") === "1") return response.status === 200 ? response : null;
+          await caches.delete(appShellCache);
+          return null;
+        },
+      }, new ExpirationPlugin({ maxEntries: 1, maxAgeSeconds: 7 * 86400 })],
+    }),
   }, {
     matcher: ({ sameOrigin, url }) => sameOrigin && url.pathname.startsWith("/_next/static/"),
     handler: new CacheFirst({ cacheName: "fitness-build-assets", plugins: [new ExpirationPlugin({ maxEntries: 160, maxAgeSeconds: 30 * 86400 })] }),
@@ -13,8 +24,13 @@ const serwist = new Serwist({
 });
 serwist.addEventListeners();
 
-interface PushMessageEvent extends Event { data?: { json(): { title?: string; body?: string; tag?: string } }; waitUntil(task: Promise<unknown>): void }
-interface NotificationClickEvent extends Event { notification: { close(): void }; waitUntil(task: Promise<unknown>): void }
+interface WorkerLifetimeEvent extends Event { waitUntil(task: Promise<unknown>): void }
+self.addEventListener("activate", ((event: WorkerLifetimeEvent) => {
+  event.waitUntil(caches.delete("fitness-public-shell-v1"));
+}) as EventListener);
+
+interface PushMessageEvent extends WorkerLifetimeEvent { data?: { json(): { title?: string; body?: string; tag?: string } } }
+interface NotificationClickEvent extends WorkerLifetimeEvent { notification: { close(): void } }
 interface AppWindow { navigate(url: string): Promise<unknown>; focus(): Promise<unknown> }
 const worker = self as unknown as { registration: { showNotification(title: string, options: NotificationOptions): Promise<void> }; clients: {
   matchAll(options: { type: string; includeUncontrolled: boolean }): Promise<AppWindow[]>; openWindow(url: string): Promise<unknown>;
