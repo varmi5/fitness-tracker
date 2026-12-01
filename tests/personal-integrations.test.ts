@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fetchGarminPersonal } from "../lib/garmin-personal";
 import { parseMyFitnessPalNutrition } from "../lib/myfitnesspal";
-import { dedupeWorkoutsAcrossSources } from "../lib/source-priority";
+import { dedupeWorkoutsAcrossSources, DEFAULT_ENERGY_PRIORITY, pickSourceRow } from "../lib/source-priority";
 
 test("MyFitnessPal summaries have stable IDs, preserve missing nutrients, and read quoted notes", () => {
   const csv = 'Date,Meal,Calories,Protein (g),Fiber (g),Notes\r\n2026-11-30,Lunch,450,32,,"Meal prep, Monday\r\nSecond line"';
@@ -53,6 +53,12 @@ test("Garmin Personal authenticates separately, preserves provider dates and ded
     window,
     { ...window, source: "garmin", sessionId: "open-wearables-run" },
     { ...window, source: "apple", sessionId: "apple-health-run" },
+    { ...window, source: "google", sessionId: "google-health-run" },
+    { ...window, source: "google", sessionId: "separate-run", startTime: new Date("2026-11-30T22:00:00Z"), endTime: new Date("2026-11-30T22:30:00Z") },
   ], { priority: ["garmin_personal"], hidden: [] });
-  assert.deepEqual(deduped.map((entry) => entry.source), ["garmin_personal"]);
+  assert.deepEqual(deduped.map((entry) => entry.sessionId), ["garmin:123", "separate-run"]);
+  const rule = { priority: ["garmin_personal", "google"], hidden: [] };
+  const streams = [{ source: "garmin_personal", steps: 4200 }, { source: "google", steps: 4300 }, { source: "apple", steps: 4100 }];
+  assert.equal(pickSourceRow(streams, rule, DEFAULT_ENERGY_PRIORITY, () => true)?.steps, 4200);
+  assert.equal(pickSourceRow(streams.slice(1), rule, DEFAULT_ENERGY_PRIORITY, () => true)?.steps, 4300);
 });

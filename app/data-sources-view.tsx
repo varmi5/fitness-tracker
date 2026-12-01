@@ -44,8 +44,8 @@ export function DataSourcesView({ settings, day, pulse, connected, busy, onSave,
   return (
     <section className="card data-sources-page" aria-label="Data Sources">
       <p className="metric-provenance">Choose which sources contribute to each metric. Move a source up to prefer it when readings overlap. Hidden sources stay in your import history.</p>
-      {connected.includes("garmin_personal") && (connected.includes("apple") || connected.includes("garmin")) && (
-        <p className="metric-provenance">If the same watch feeds Garmin Personal, Apple Health or Garmin through Open Wearables, put your preferred route first for each metric. Leave the others enabled as fallbacks, or turn them off for that metric. Workouts that match by time and activity count once.</p>
+      {connected.filter((source) => ["garmin_personal", "apple", "garmin", "google"].includes(source)).length > 1 && (
+        <p className="metric-provenance">If Apple Health, Garmin, Garmin Personal or Google Health share data from the same watch, choose one as your primary source for each metric. Leave the others enabled as fallbacks, or turn them off for that metric. Matching workouts count once.</p>
       )}
       {metrics.map(([metric, label]) => {
         const legacy = metric === "workouts" || metric === "heartRate" ? settings.primaryWorkoutSource

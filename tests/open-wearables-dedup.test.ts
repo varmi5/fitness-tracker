@@ -7,7 +7,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { eq } from "drizzle-orm";
 import type { AuthDatabase } from "../lib/auth";
 import { POST as googleWebhookPost } from "../app/api/integrations/google/webhook/route";
-import { verifyGoogleWebhookAuthorization, verifyGoogleWebhookSignature } from "../lib/google-health";
+import { disconnectGoogle, verifyGoogleWebhookAuthorization, verifyGoogleWebhookSignature } from "../lib/google-health";
 import {
   createOpenWearablesInviteCode,
   disconnectOpenWearables,
@@ -419,6 +419,9 @@ test("syncOpenWearables ingests Apple Health + Garmin safely, isolates users, sk
     assert.deepEqual(remaining.map((row) => row.source), ["garmin_personal"]);
     const [preferences] = await db.select().from(schema.nutritionPreference).where(eq(schema.nutritionPreference.userId, "OW-1"));
     assert.equal(preferences.trackingMode, "fitbit");
+    await disconnectGoogle(typedDb, "OW-1");
+    const [afterGoogle] = await db.select().from(schema.nutritionPreference).where(eq(schema.nutritionPreference.userId, "OW-1"));
+    assert.equal(afterGoogle.trackingMode, "fitbit");
   } finally {
     globalThis.fetch = originalFetch;
     if (prevUrl === undefined) delete process.env.OPEN_WEARABLES_API_URL;

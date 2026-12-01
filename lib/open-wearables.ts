@@ -2,7 +2,7 @@ import { withWearableSyncSlot } from "./wearable-sync-queue";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { and, eq, gte, inArray, lte, ne, sql } from "drizzle-orm";
 import type { AuthDatabase } from "./auth";
-import { NutritionError, nutritionData, upsertSyncedWeight } from "./nutrition-data";
+import { hasGarminPersonalData, NutritionError, nutritionData, upsertSyncedWeight } from "./nutrition-data";
 import {
   addDays,
   energyInput,
@@ -1066,17 +1066,11 @@ export async function disconnectOpenWearables(db: AuthDatabase, userId: string) 
       .from(healthIntegration)
       .where(and(eq(healthIntegration.userId, userId), eq(healthIntegration.provider, "google")));
 
-    if (!googleStillConnected) {
+    if (!googleStillConnected && !(await hasGarminPersonalData(tx, userId))) {
       await tx
         .update(nutritionPreference)
         .set({ trackingMode: "manual", preferredEnergySource: "manual" })
-        .where(and(
-          eq(nutritionPreference.userId, userId),
-          ne(nutritionPreference.trackingMode, "manual"),
-          ...[dailyEnergy, dailyRecovery, dailyWorkout, sleepSession].map((table) => sql`NOT EXISTS (
-            SELECT 1 FROM ${table} WHERE ${table.userId} = ${userId} AND ${table.source} = 'garmin_personal'
-          )`),
-        ));
+        .where(and(eq(nutritionPreference.userId, userId), ne(nutritionPreference.trackingMode, "manual")));
     }
   });
   return { removed: true };
