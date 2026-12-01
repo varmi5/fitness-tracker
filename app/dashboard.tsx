@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { clearBrowserCache, readBrowserCache, writeBrowserCache } from "../lib/browser-cache";
-import { ArrowLeft, CalendarDays, Check, Plus, RefreshCw, Scale, User } from "lucide-react";
+import { ArrowLeft, CalendarDays, Check, Plus, RefreshCw, Scale, Settings as SettingsIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   FitbitPulseIcon,
@@ -1517,7 +1517,7 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
             aria-label="Open settings"
             onClick={() => setSettingsOpen("profile")}
           >
-            <User size={18} />
+            <SettingsIcon size={18} aria-hidden="true" />
           </button>
         </div>
       </header>
