@@ -6,15 +6,16 @@ import { Fingerprint } from "lucide-react";
 import { McpBrandMark } from "../components/icons";
 import { authClient } from "../lib/auth-client";
 
-export function Login({ signup, oauth = false, fromPublicHome = false }: {
-  signup: boolean; oauth?: boolean; fromPublicHome?: boolean;
+export function Login({ signup, oauth = false, fromPublicHome = false, returnToPasskeys = false }: {
+  signup: boolean; oauth?: boolean; fromPublicHome?: boolean; returnToPasskeys?: boolean;
 }) {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [reset, setReset] = useState(false);
 
   function finishSignIn() {
-    if (fromPublicHome) location.replace("/");
+    if (returnToPasskeys) location.replace("/?tab=Settings&security=passkeys");
+    else if (fromPublicHome) location.replace("/");
     else location.reload();
   }
 
@@ -72,7 +73,7 @@ export function Login({ signup, oauth = false, fromPublicHome = false }: {
       <span>FitnessTrackr</span>
     </div>
     <h1>{reset ? "Reset password" : oauth ? "Sign in" : "Welcome back"}</h1>
-    <p>{reset ? "Enter your email address and we’ll send you a password reset link." : oauth ? "Sign in to connect your FitnessTrackr account." : "Sign in to your nutrition, energy balance, and measurement tracker."}</p>
+    <p>{reset ? "Enter your email address and we’ll send you a password reset link." : oauth ? "Sign in to connect your FitnessTrackr account." : returnToPasskeys ? "Sign in again to add a passkey to your account." : "Sign in to your nutrition, energy balance, and measurement tracker."}</p>
     <form onSubmit={signIn} method="post">
       <label>Email<input type="email" name="email" autoComplete="username webauthn" required /></label>
       {!reset && <label>Password<input type="password" name="password" autoComplete="current-password" required /></label>}

@@ -1,4 +1,4 @@
-import { earlyAccessAction, approveGoogleAccess, claimGoogleInviteNotice, googleAccessFor, googleAccessQueue, revokeGoogleAccess, submitGoogleAccess } from "../../../../../lib/google-early-access";
+import { earlyAccessAction, approveGoogleAccess, claimGoogleInviteNotice, googleAccessFor, googleAccessMode, googleAccessQueue, revokeGoogleAccess, submitGoogleAccess } from "../../../../../lib/google-early-access";
 import { googleConfigured } from "../../../../../lib/google-health";
 import { feedbackUser } from "../../../../../lib/feedback";
 import { NutritionError } from "../../../../../lib/nutrition-error";
@@ -37,6 +37,7 @@ export async function POST(request: Request) {
       if (!googleConfigured()) return json({ message: "Google Health is unavailable right now." }, 503);
       return json(await submitGoogleAccess(db, user.id, input.email));
     }
+    if (googleAccessMode() !== "invite-only") return json({ message: "Early access approvals are currently closed." }, 409);
     if (input.action === "approve") return json(await approveGoogleAccess(db, user.id, input.revisions));
     await revokeGoogleAccess(db, input.revision);
     return json({ ok: true });

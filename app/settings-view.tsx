@@ -9,7 +9,7 @@ import type { PulseInsightsView } from "./types";
 import { ReminderSettings } from "./reminder-settings";
 import { MacroTargetEditor } from "./macro-target-editor";
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode, type Ref } from "react";
-import { AlertTriangle, ArrowDownToLine, Bug, ChevronDown, ChevronRight, Copy, Fingerprint, RefreshCw, Upload } from "lucide-react";
+import { AlertTriangle, ArrowDownToLine, Bug, ChevronDown, ChevronRight, Copy, Fingerprint, RefreshCw, ShieldCheck, Upload } from "lucide-react";
 import { TwoWaySyncIcon } from "../components/icons";
 import { Button } from "../components/ui/button";
 import { authClient } from "../lib/auth-client";
@@ -32,12 +32,14 @@ import {
 interface SettingsViewProps {
   openNotifications?: boolean;
   openGoogle?: boolean;
+  openPasskeys?: boolean;
   today: string;
   day?: DailyNutritionView;
   pulse?: PulseInsightsView | null;
   dataSourcesOpen: boolean;
   setDataSourcesOpen: (open: boolean) => void;
   userName?: string | null;
+  isOwner?: boolean;
   tracker: TrackerSnapshot;
   settings: NutritionSettings;
   google: GoogleIntegrationStatus;
@@ -69,12 +71,14 @@ interface SettingsViewProps {
 export function SettingsView({
   openNotifications,
   openGoogle,
+  openPasskeys,
   today,
   day,
   pulse,
   dataSourcesOpen,
   setDataSourcesOpen,
   userName,
+  isOwner = false,
   tracker,
   settings,
   google,
@@ -386,13 +390,21 @@ export function SettingsView({
               Setup guide
             </button>
           )}
+          {isOwner && <span className="pill teal-soft">Owner account</span>}
           <span className="pill accent-soft">Pro</span>
         </div>
       </section>
 
+      {isOwner && (
+        <a className="settings-support-link card" href="/support#google-access">
+          <ShieldCheck size={18} aria-hidden="true" />
+          <span><strong>Google Health access</strong><small>Review connections and sync activity</small></span>
+          <ChevronRight size={17} aria-hidden="true" />
+        </a>
+      )}
       <a className="settings-support-link card" href="/support">
         <Bug size={18} aria-hidden="true" />
-        <span><strong>Report a bug</strong><small>Send feedback or suggest a feature</small></span>
+        <span><strong>Support &amp; feedback</strong><small>Report a bug or suggest a feature</small></span>
         <ChevronRight size={17} aria-hidden="true" />
       </a>
 
@@ -1186,7 +1198,7 @@ export function SettingsView({
         </form>
       </SettingsDropdown>
 
-      <Passkeys onMessage={onMessage} />
+      <Passkeys open={openPasskeys} onMessage={onMessage} />
       <PasswordSecurity emailResetEnabled={Boolean(emailResetEnabled)} onMessage={onMessage} />
 
       {/* Methodology & Calculation Guide */}
@@ -1316,11 +1328,53 @@ function SettingsDropdown({
   );
 }
 
-function Passkeys({ onMessage }: { onMessage: (message: string) => void }) {
+function Passkeys({ open, onMessage }: { open?: boolean; onMessage: (message: string) => void }) {
   const keys = authClient.useListPasskeys();
+  const panel = useRef<HTMLDetailsElement>(null);
+  const [adding, setAdding] = useState(false);
+  const [needsSignIn, setNeedsSignIn] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (open) panel.current?.scrollIntoView({ block: "start" });
+  }, [open]);
+
+  async function addPasskey() {
+    setError("");
+    setNeedsSignIn(false);
+    if (!window.isSecureContext || !window.PublicKeyCredential) {
+      setError("Open FitnessTrackr in Safari or Chrome to add a passkey.");
+      return;
+    }
+    setAdding(true);
+    try {
+      const result = await authClient.passkey.addPasskey({});
+      const code = result?.error && "code" in result.error ? result.error.code : undefined;
+      if (code === "SESSION_NOT_FRESH" || code === "SESSION_REQUIRED" || result?.error?.status === 401) {
+        setNeedsSignIn(true);
+      } else if (code === "ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED" || code === "PREVIOUSLY_REGISTERED") {
+        setError("This passkey is already saved.");
+      } else if (code === "CHALLENGE_NOT_FOUND" || code === "ERROR_CEREMONY_ABORTED") {
+        setError("Passkey setup ended. Tap Add passkey to start again.");
+      } else if (code === "ERROR_INVALID_RP_ID" || code === "ERROR_INVALID_DOMAIN") {
+        setError("Open FitnessTrackr in Safari or Chrome at the address you use to sign in.");
+      } else if (result?.error || !result?.data) {
+        setError("Could not add the passkey. Try again or open FitnessTrackr in Safari or Chrome.");
+      } else {
+        onMessage("Passkey added.");
+      }
+    } catch {
+      setError("Could not reach FitnessTrackr. Try again.");
+    } finally {
+      setAdding(false);
+    }
+  }
+
   return (
     <SettingsDropdown
       title="Passkeys"
+      detailsRef={panel}
+      defaultOpen={open}
       subtitle="Biometric & hardware security keys for passwordless sign-in"
       badge={keys.data ? `${keys.data.length} saved` : "Security"}
     >
@@ -1342,20 +1396,17 @@ function Passkeys({ onMessage }: { onMessage: (message: string) => void }) {
           </button>
         </div>
       ))}
-      <button
-        type="button"
-        className="secondary wide"
-        onClick={async () => {
-          try {
-            const result = await authClient.passkey.addPasskey({});
-            onMessage(result?.error || !result?.data ? "Could not add passkey." : "Passkey added.");
-          } catch {
-            onMessage("Could not add passkey.");
-          }
-        }}
-      >
-        <Fingerprint size={18} /> Add passkey
-      </button>
+      {needsSignIn ? (
+        <div role="status">
+          <p>Sign in again to confirm it’s you before adding a passkey.</p>
+          <a className="unlock-btn" href="/sign-in?for=passkey">Sign in again</a>
+        </div>
+      ) : (
+        <button type="button" className="secondary wide" disabled={adding} onClick={() => void addPasskey()}>
+          <Fingerprint size={18} /> {adding ? "Adding passkey…" : "Add passkey"}
+        </button>
+      )}
+      {error && <p className="form-error" role="alert">{error}</p>}
     </SettingsDropdown>
   );
 }

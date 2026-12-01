@@ -82,6 +82,7 @@ try {
   assert.match(bootstrapResponse.headers.get("cache-control"), /private.*no-store/);
   const bootstrap = await bootstrapResponse.json();
   assert.ok(bootstrap.userId);
+  assert.equal(bootstrap.isOwner, true);
   assert.equal(bootstrap.daily.day, bootstrap.calendarToday);
   assert.equal((await fetch(url("/api/mcp-status"))).status, 401);
   assert.doesNotMatch(dashboard, /class="masthead"/);
@@ -116,11 +117,23 @@ try {
   const passkeys = await fetch(url("/api/auth/passkey/list-user-passkeys"), { headers: { Cookie: cookie } });
   assert.equal(passkeys.status, 200);
   assert.deepEqual(await passkeys.json(), []);
-  assert.equal((await post("/api/auth/sign-in/email", { email, password })).status, 200);
+  const passkeyEndpoint = "/api/auth/passkey/generate-register-options";
+  await db.query("UPDATE session SET created_at = now() - interval '2 days'");
+  const staleSession = await fetch(url(passkeyEndpoint), { headers: { Cookie: cookie } });
+  assert.equal(staleSession.status, 403);
+  assert.equal((await staleSession.json()).code, "SESSION_NOT_FRESH");
+  assert.match(await (await fetch(url("/sign-in?for=passkey"))).text(), /Sign in again to add a passkey/);
+  const freshSession = await post("/api/auth/sign-in/email", { email, password });
+  assert.equal(freshSession.status, 200);
+  const freshCookie = freshSession.headers.getSetCookie().map((header) => header.split(";")[0]).join("; ");
+  const registerOptions = await fetch(url(passkeyEndpoint), { headers: { Cookie: freshCookie } });
+  assert.equal(registerOptions.status, 200);
+  assert.equal((await registerOptions.json()).rp.id, "localhost");
+  await db.query("UPDATE session SET created_at = now()");
   assert.equal((await post("/api/auth/sign-up/email", { name: "Other", email: "other@example.test", password }, { "X-Setup-Code": code })).status, 403);
   assert.equal((await fetch(url("/sw.js"))).status, 200);
   assert.equal((await fetch(url("/manifest.webmanifest"))).status, 200);
-  console.log("Migrations, owner creation, login, tracker API, nutrition API, passkey listing, CSP and PWA endpoints passed.");
+  console.log("Migrations, owner creation, login, tracker API, nutrition API, passkey listing and recent sign-in requirement, CSP and PWA endpoints passed.");
   await stopApp();
 
   // The production server uses its normal HTTP handlers, with only external
@@ -236,6 +249,9 @@ try {
   assert.equal((await post("/api/feedback", feedback)).status, 401);
   assert.equal((await post("/api/feedback", feedback, { Cookie: memberCookie, Origin: "https://elsewhere.example.test" })).status, 403);
   const memberHeaders = { Cookie: memberCookie, "User-Agent": "Mozilla/5.0 (iPhone) Safari/605.1" };
+  const memberBootstrap = await fetch(url("/api/bootstrap"), { headers: memberHeaders });
+  assert.equal(memberBootstrap.status, 200);
+  assert.equal((await memberBootstrap.json()).isOwner, false);
   const postReport = () => post("/api/feedback", feedback, memberHeaders);
   for (const response of await Promise.all([postReport(), postReport()])) {
     assert.equal(response.status, 201);
@@ -252,9 +268,12 @@ try {
   const signedInMember = await (await support(memberCookie)).text();
   assert.match(signedInMember, /My workout won’t save/);
   assert.match(signedInMember, /In review/);
-  assert.doesNotMatch(signedInMember, /Feedback inbox|A private example|Ask AI/);
+  assert.doesNotMatch(signedInMember, /Signed in as owner|Feedback inbox|A private example|Ask AI/);
   assert.doesNotMatch(await (await support()).text(), /My workout won’t save/);
-  assert.match(await (await support(cookie)).text(), /A private example for the owner to review/);
+  const signedInOwner = await (await support(cookie)).text();
+  assert.match(signedInOwner, /Signed in as owner/);
+  assert.match(signedInOwner, /owner@example.test/);
+  assert.match(signedInOwner, /A private example for the owner to review/);
   const canny = await post("/api/feedback", { ...edit, action: "canny" }, ownerHeaders);
   assert.equal(canny.status, 200);
   assert.match((await canny.json()).link, /fitness-test\.canny\.io/);
@@ -309,9 +328,26 @@ try {
   await db.query(`INSERT INTO "oauthResource" (id, name, identifier, "allowedScopes") VALUES ('old-resource', 'Legacy MCP', $1, $2)`, [`${origin}/mcp`, ["fitness:read", "fitness:write"]]);
   app = spawn(process.execPath, [".next/standalone/server.js"], {
     stdio: ["ignore", "inherit", "inherit"],
-    env: { ...env, FITNESS_MCP_ENABLED: "true" },
+    env: {
+      ...env, FITNESS_MCP_ENABLED: "true", GOOGLE_HEALTH_ACCESS_MODE: "",
+      FITNESS_INTEGRATION_KEY: randomBytes(32).toString("hex"),
+      GOOGLE_HEALTH_CLIENT_ID: "synthetic-client", GOOGLE_HEALTH_CLIENT_SECRET: "synthetic-secret",
+    },
   });
   await waitForSetup();
+  const publicGoogle = await (await getGoogleAccess(ownerHeaders)).json();
+  assert.equal(publicGoogle.mode, "public");
+  assert.equal(publicGoogle.status, null);
+  const publicConnect = await fetch(url("/api/integrations/google/connect"), { headers: ownerHeaders, redirect: "manual" });
+  const publicConsent = new URL(publicConnect.headers.get("location"));
+  assert.equal(publicConsent.origin, "https://accounts.google.com");
+  assert.equal(publicConsent.searchParams.get("login_hint"), null);
+  assert.equal((await (await getGoogleAccess(ownerHeaders, "?queue=1")).json()).requests.length, 0);
+  assert.doesNotMatch(await (await support(cookie)).text(), /test-fitbit@example.test|Mark added to Google/);
+  assert.equal((await post(googleAccessPath, { action: "request", email: testerEmail }, ownerHeaders)).status, 409);
+  assert.equal((await post(googleAccessPath, approveGoogle, ownerHeaders)).status, 409);
+  assert.equal((await (await post(googleAccessPath, inviteAction, ownerHeaders)).json()).show, false);
+
   const prm = await fetch(url("/.well-known/oauth-protected-resource/mcp"));
   assert.equal(prm.status, 200);
   const prmJson = await prm.json();
