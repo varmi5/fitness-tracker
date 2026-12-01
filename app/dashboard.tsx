@@ -558,7 +558,9 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
 
     const reqTab = params.get("tab");
     if (reqTab === "Settings") {
-      setSettingsOpen(params.get("integration") === "google" ? "google" : "profile");
+      const openGoogle = params.get("integration") === "google";
+      if (openGoogle) setOnboardingOpen(false);
+      setSettingsOpen(openGoogle ? "google" : "profile");
     } else if (reqTab === "Measurements" || reqTab === "Body") {
       setTab("Body");
     } else if (reqTab === "Home" || reqTab === "Today") {
