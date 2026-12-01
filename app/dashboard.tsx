@@ -1655,6 +1655,7 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
               setDataSourcesOpen={setDataSourcesOpen}
               userName={initial.userName}
               isOwner={initial.isOwner}
+              garminPersonalAvailable={initial.garminPersonalAvailable}
               tracker={tracker}
               settings={settings}
               google={google}

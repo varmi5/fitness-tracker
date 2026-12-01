@@ -40,6 +40,7 @@ interface SettingsViewProps {
   setDataSourcesOpen: (open: boolean) => void;
   userName?: string | null;
   isOwner?: boolean;
+  garminPersonalAvailable?: boolean;
   tracker: TrackerSnapshot;
   settings: NutritionSettings;
   google: GoogleIntegrationStatus;
@@ -79,6 +80,7 @@ export function SettingsView({
   setDataSourcesOpen,
   userName,
   isOwner = false,
+  garminPersonalAvailable = false,
   tracker,
   settings,
   google,
@@ -360,7 +362,7 @@ export function SettingsView({
 
   if (dataSourcesOpen) {
     return <DataSourcesView settings={settings} day={day} pulse={pulse} busy={busy}
-      connected={[...(google.connected ? ["google"] : []), ...(openWearables?.providers ?? []), ...(hevy?.connected || hevy?.workoutCount ? ["hevy"] : [])]}
+      connected={[...(google.connected ? ["google"] : []), ...(openWearables?.providers ?? []), ...(garminPersonalAvailable ? ["garmin_personal"] : []), ...(hevy?.connected || hevy?.workoutCount ? ["hevy"] : [])]}
       onBack={() => setDataSourcesOpen(false)} onSave={(sourceSettings) =>
         onNutritionAction({ action: "preferences", data: { sourceSettings } }, "Data source settings saved.")} />;
   }
@@ -544,7 +546,7 @@ export function SettingsView({
                 <option value="auto">Auto (Fitbit &gt; Oura &gt; Whoop &gt; Apple &gt; Garmin)</option>
                 <option value="google">Fitbit Air / Google Health</option>
                 <option value="apple">Apple Watch (Apple Health)</option>
-                <option value="garmin">Garmin via Open Wearables</option>
+                <option value="garmin">Garmin</option>
                 <option value="garmin_personal">Garmin Personal</option>
                 <option value="oura">Oura Ring</option>
                 <option value="whoop">WHOOP</option>
@@ -558,7 +560,7 @@ export function SettingsView({
               <select value={primaryWorkoutSource} onChange={(e) => setPrimaryWorkoutSource(e.target.value)}>
                 <option value="auto">Auto (Apple &gt; Garmin &gt; Polar &gt; Fitbit)</option>
                 <option value="apple">Apple Watch (Apple Health)</option>
-                <option value="garmin">Garmin via Open Wearables</option>
+                <option value="garmin">Garmin</option>
                 <option value="garmin_personal">Garmin Personal</option>
                 <option value="google">Fitbit Air / Google Health</option>
                 <option value="polar">Polar</option>
@@ -860,7 +862,7 @@ export function SettingsView({
 
       {isOwner && <SettingsDropdown id="garmin-personal-settings" title="Garmin Personal" subtitle="Sync directly from your Garmin account">
         <p>Set your Garmin Personal API key on the server, then sync the last 14 days of workouts, activity and sleep.</p>
-        <p>Use Live Wearables mode to show these metrics. Set your preference in Data Sources if Garmin also syncs through Open Wearables.</p>
+        <p>Use Live Wearables mode to show these metrics. If your watch also sends data to Apple Health or Garmin through Open Wearables, choose your primary route in Data Sources.</p>
         <div className="button-row">
           <Button variant="secondary" disabled={busy} type="button" onClick={() => void onNutritionAction({ action: "sync-garmin-personal" }, "No Garmin records found in the last 14 days.")}>Sync Garmin Personal</Button>
           <a href="https://developer.garmin.com/gc-developer-program/personal/personal-faq/" target="_blank" rel="noreferrer">Get a Personal API key</a>

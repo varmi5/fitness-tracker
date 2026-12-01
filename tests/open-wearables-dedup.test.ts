@@ -410,9 +410,15 @@ test("syncOpenWearables ingests Apple Health + Garmin safely, isolates users, sk
     const savedDays = await db.select().from(schema.dailyEnergy).where(eq(schema.dailyEnergy.userId, "OW-1"));
     assert.ok(savedDays.some((row) => row.source === "garmin" && row.steps === 8000));
 
+    await db.delete(schema.healthIntegration).where(eq(schema.healthIntegration.provider, "google"));
+    await db.insert(schema.dailyEnergy).values({ userId: "OW-1", source: "garmin_personal", day: "2026-11-24", steps: 7800 });
     await disconnectOpenWearables(typedDb, "OW-1");
     const afterDisconnect = await openWearablesStatus(typedDb, "OW-1");
     assert.equal(afterDisconnect.connected, false);
+    const remaining = await db.select().from(schema.dailyEnergy).where(eq(schema.dailyEnergy.userId, "OW-1"));
+    assert.deepEqual(remaining.map((row) => row.source), ["garmin_personal"]);
+    const [preferences] = await db.select().from(schema.nutritionPreference).where(eq(schema.nutritionPreference.userId, "OW-1"));
+    assert.equal(preferences.trackingMode, "fitbit");
   } finally {
     globalThis.fetch = originalFetch;
     if (prevUrl === undefined) delete process.env.OPEN_WEARABLES_API_URL;

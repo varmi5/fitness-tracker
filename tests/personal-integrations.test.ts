@@ -52,6 +52,7 @@ test("Garmin Personal authenticates separately, preserves provider dates and ded
   const deduped = dedupeWorkoutsAcrossSources([
     window,
     { ...window, source: "garmin", sessionId: "open-wearables-run" },
-  ]);
+    { ...window, source: "apple", sessionId: "apple-health-run" },
+  ], { priority: ["garmin_personal"], hidden: [] });
   assert.deepEqual(deduped.map((entry) => entry.source), ["garmin_personal"]);
 });

@@ -1070,7 +1070,13 @@ export async function disconnectOpenWearables(db: AuthDatabase, userId: string) 
       await tx
         .update(nutritionPreference)
         .set({ trackingMode: "manual", preferredEnergySource: "manual" })
-        .where(and(eq(nutritionPreference.userId, userId), ne(nutritionPreference.trackingMode, "manual")));
+        .where(and(
+          eq(nutritionPreference.userId, userId),
+          ne(nutritionPreference.trackingMode, "manual"),
+          ...[dailyEnergy, dailyRecovery, dailyWorkout, sleepSession].map((table) => sql`NOT EXISTS (
+            SELECT 1 FROM ${table} WHERE ${table.userId} = ${userId} AND ${table.source} = 'garmin_personal'
+          )`),
+        ));
     }
   });
   return { removed: true };

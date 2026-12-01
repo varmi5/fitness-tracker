@@ -75,6 +75,7 @@ export interface InitialAppData {
   userId?: string;
   userName?: string | null;
   isOwner?: boolean;
+  garminPersonalAvailable?: boolean;
   tracker: TrackerSnapshot;
   settings: NutritionSettings;
   today: string;

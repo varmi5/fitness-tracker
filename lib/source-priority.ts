@@ -54,7 +54,7 @@ const SOURCE_LABELS: Record<string, string> = {
   apple: "Apple Health",
   health_connect: "Health Connect",
   samsung: "Samsung Health",
-  garmin: "Garmin via Open Wearables",
+  garmin: "Garmin",
   garmin_personal: "Garmin Personal",
   whoop: "Whoop",
   oura: "Oura",
