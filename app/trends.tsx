@@ -2,12 +2,15 @@
 
 import { useMemo, useState } from "react";
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { displayUnit, displayValue, metrics, movingAverage, readingsFor, shiftDate, type Reading, type Units } from "../lib/metrics";
+import { displayUnit, displayValue, metrics, movingAverage, readingsFor, shiftDate, weightTrend, type Reading, type Units } from "../lib/metrics";
 
-export function TrendChart({ readings, today, units, height }: { readings: Reading[]; today: string; units: Units; height: number | null }) {
+import { WeightTrendChart } from "./weight-trend";
+
+export function TrendChart({ readings, weights, today, units, height }: { readings: Reading[]; weights: Reading[]; today: string; units: Units; height: number | null }) {
   const [metricKey, setMetric] = useState<string>("waist");
   const [period, setPeriod] = useState(28);
   const metric = metrics.find((item) => item.key === metricKey)!;
+  const weightPoints = useMemo(() => metric.key === "weight" ? weightTrend(weights, today, period ? shiftDate(today, 1 - period) : undefined) : [], [metric, weights, today, period]);
   const chart = useMemo(() => movingAverage(readingsFor(readings, metric))
     .filter((row) => row.date <= today && (!period || row.date >= shiftDate(today, 1 - period)))
     .map((row) => ({ ...row, value: displayValue(row.value, metric, units), average: displayValue(row.average, metric, units) })),
@@ -19,7 +22,7 @@ export function TrendChart({ readings, today, units, height }: { readings: Readi
       <div className="segments" aria-label="Date range">{[[28, "4w"], [84, "12w"], [0, "All"]].map(([value, label]) =>
         <button key={value} type="button" aria-pressed={period === value} onClick={() => setPeriod(Number(value))}>{label}</button>)}</div>
     </div>
-    {chart.length === 0 ? <p className="empty">No {metric.label.toLowerCase()} measurements in this range.</p> :
+    {metric.key === "weight" ? <WeightTrendChart points={weightPoints} units={units} /> : chart.length === 0 ? <p className="empty">No {metric.label.toLowerCase()} measurements in this range.</p> :
       <>
         <div className="chart" role="img" aria-label={`${metric.label} raw data and 7-day moving average in ${displayUnit(metric, units)}`}>
           <ResponsiveContainer width="100%" height={280}>

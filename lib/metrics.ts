@@ -16,6 +16,11 @@ export const metrics = [
 export type Metric = (typeof metrics)[number];
 export type Reading = { id: string; metric: string; side: string; date: string; value: number; note: string };
 export type Units = "metric" | "imperial";
+export type WeightSourceDay = {
+  day: string;
+  energy?: { weightKg?: number | null } | null;
+  weightSources?: { source: string; value: number }[];
+};
 
 export function readingsFor(readings: Reading[], metric: Metric) {
   return readings.filter((r) => r.metric === metric.metric && r.side === metric.side);
@@ -24,7 +29,7 @@ export function readingsFor(readings: Reading[], metric: Metric) {
 // The measurement log owns same-day weights. Older imports can exist only in energy history.
 export function weightReadingsThrough(
   readings: Reading[],
-  energyDays: readonly { day: string; energy?: { weightKg?: number | null } | null; weightSources?: { source: string; value: number }[] }[],
+  energyDays: readonly WeightSourceDay[],
   through: string,
   preference?: SourceRule,
 ) {
@@ -54,10 +59,10 @@ export function weightReadingsThrough(
     }).sort((a, b) => a.date.localeCompare(b.date));
   }
   const byDay = new Map<string, Reading>();
-  for (const { day, energy } of energyDays) {
-    if (day <= through && energy?.weightKg != null) {
-      byDay.set(day, { id: day, date: day, metric: "weight", side: "none", value: energy.weightKg, note: "" });
-    }
+  for (const { day, energy, weightSources } of energyDays) {
+    if (day > through) continue;
+    const value = energy?.weightKg ?? (weightSources && pickSourceRow(weightSources, undefined, DEFAULT_ENERGY_PRIORITY, () => true)?.value);
+    if (value != null) byDay.set(day, { id: day, date: day, metric: "weight", side: "none", value, note: "" });
   }
   for (const reading of readings) {
     if (reading.metric === "weight" && reading.side === "none" && reading.date <= through) {
@@ -87,6 +92,35 @@ export function movingAverage(readings: Reading[]) {
     while (sorted[start].date < cutoff) sum -= sorted[start++].value;
     return { date: row.date, value: row.value, average: sum / (index - start + 1) };
   });
+}
+
+export type WeightTrendPoint = {
+  date: string;
+  value: number | null;
+  average: number | null;
+  count: number;
+};
+
+export function weightTrend(readings: Reading[], through: string, from?: string): WeightTrendPoint[] {
+  const sorted = readings.filter((reading) => reading.date <= through).sort((a, b) => a.date.localeCompare(b.date));
+  const points: WeightTrendPoint[] = [];
+  let start = 0;
+  let sum = 0;
+
+  for (const [index, reading] of sorted.entries()) {
+    sum += reading.value;
+    const nextDay = sorted[index + 1]?.date;
+    // Seven days of possible contributions and one empty point to break the line.
+    for (let offset = 0; offset <= 7; offset++) {
+      const date = shiftDate(reading.date, offset);
+      if (date > through || (nextDay && date >= nextDay)) break;
+      const cutoff = shiftDate(date, -6);
+      while (start <= index && sorted[start].date < cutoff) sum -= sorted[start++].value;
+      const count = index - start + 1;
+      if (!from || date >= from) points.push({ date, value: offset === 0 ? reading.value : null, average: count > 0 ? sum / count : null, count });
+    }
+  }
+  return points;
 }
 
 export function summary(readings: Reading[], today: string) {

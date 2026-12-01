@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull } from "drizzle-orm";
 import type { AuthDatabase } from "./auth";
-import { measurement, profile, user } from "./schema";
+import { dailyEnergy, measurement, profile, user } from "./schema";
 import { metrics, type Units } from "./metrics";
 import { z } from "zod";
 
@@ -26,7 +26,7 @@ export function trackerData(db: AuthDatabase, userId: string) {
   if (!userId) throw new Error("A session user ID is required.");
   return {
     async snapshot() {
-      const [rows, settings] = await Promise.all([
+      const [rows, settings, weightRows] = await Promise.all([
         db.select({
           id: measurement.id, metric: measurement.metric, side: measurement.side,
           date: measurement.date, value: measurement.value, note: measurement.note,
@@ -38,10 +38,21 @@ export function trackerData(db: AuthDatabase, userId: string) {
           birthDate: profile.birthDate,
           biologicalSex: profile.biologicalSex,
         }).from(profile).where(eq(profile.userId, userId)),
+        db.select({ day: dailyEnergy.day, source: dailyEnergy.source, value: dailyEnergy.weightKg })
+          .from(dailyEnergy).where(and(eq(dailyEnergy.userId, userId), isNotNull(dailyEnergy.weightKg)))
+          .orderBy(asc(dailyEnergy.day)),
       ]);
+      const weightHistory = new Map<string, { source: string; value: number }[]>();
+      for (const { day, source, value } of weightRows) {
+        if (value == null) continue;
+        const sources = weightHistory.get(day) ?? [];
+        sources.push({ source, value });
+        weightHistory.set(day, sources);
+      }
       const settingsRow = settings[0];
       return {
         readings: rows,
+        weightHistory: [...weightHistory].map(([day, weightSources]) => ({ day, weightSources })),
         settings: {
           heightCm: settingsRow?.heightCm ?? null,
           goals: settingsRow?.goals ?? "",

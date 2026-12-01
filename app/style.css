@@ -2956,3 +2956,32 @@ details.settings-accordion[open] > summary.settings-accordion-summary .settings-
 .meal-details-fields { display: grid; gap: .7rem; padding: .3rem 0 1rem; }
 .meal-template-option { display: flex; align-items: center; gap: .5rem; }
 .meal-template-option input { width: auto; min-height: 0; }
+
+.weight-history { display: grid; gap: .65rem; min-width: 0; }
+.weight-history-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .5rem;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: .65rem;
+}
+.weight-history-stats > div { display: grid; align-content: start; gap: .16rem; }
+.weight-history-stats span, .weight-history-stats small, .weight-history-note {
+  color: var(--muted);
+  font-size: .78rem;
+}
+.weight-history-stats strong { font-size: 1rem; font-variant-numeric: tabular-nums; }
+.weight-history-plot { min-width: 0; }
+.weight-history-legend { display: flex; flex-wrap: wrap; gap: .4rem 1rem; font-size: .8rem; }
+.weight-history-legend span { display: inline-flex; align-items: center; gap: .4rem; }
+.weight-history-legend i { width: 1rem; height: 3px; border-radius: 3px; background: var(--accent); }
+.weight-history-legend span + span i { width: .45rem; height: .45rem; border-radius: 50%; background: var(--accent-2); }
+.weight-history-tooltip {
+  display: grid;
+  gap: .2rem;
+  padding: .55rem .7rem;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  font-size: .8rem;
+}

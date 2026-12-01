@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { average, movingAverage, recomp, summary, weightReadingsThrough, type Reading } from "../lib/metrics";
+import { average, movingAverage, recomp, summary, weightReadingsThrough, weightTrend, type Reading } from "../lib/metrics";
 import { createAuth } from "../lib/auth";
 import { signupMode } from "../lib/signup-config";
 import { logInput, trackerData } from "../lib/tracker-data";
@@ -14,7 +14,7 @@ const pg = new PGlite();
 const db = drizzle(pg, { schema });
 
 before(async () => {
-  for (const migration of ["001-auth.sql", "002-tracker.sql", "020-profile-biometrics.sql"]) {
+  for (const migration of ["001-auth.sql", "002-tracker.sql", "004-nutrition-health.sql", "020-profile-biometrics.sql"]) {
     await pg.exec(await readFile(`migrations/${migration}`, "utf8"));
   }
   await db.insert(schema.user).values(["A", "B"].map((id) => ({
@@ -39,6 +39,13 @@ test("users cannot read, overwrite or delete each other's measurements", async (
   assert.equal(rowsA.length, 1);
   assert.equal(rowsA[0].value, 81);
   assert.deepEqual((await b.snapshot()).readings, [rowB]);
+
+  await pg.query(`INSERT INTO daily_energy (user_id, day, source, weight_kg, total_kcal)
+    VALUES ('B', '2024-01-12', 'google', 79.4, NULL), ('B', '2024-01-14', 'google', NULL, 2100)`);
+  assert.deepEqual((await a.snapshot()).weightHistory, []);
+  assert.deepEqual((await b.snapshot()).weightHistory, [
+    { day: "2024-01-12", weightSources: [{ source: "google", value: 79.4 }] },
+  ]);
 
   await a.saveSettings({ heightCm: 175, units: "metric", goals: "A's goal" });
   assert.equal((await b.snapshot()).settings.heightCm, null);
@@ -77,6 +84,29 @@ test("weight cards and charts use the logged same-day weight and exclude future 
   ]);
   assert.equal(summary(weights, "2026-11-25").latest.value, 72.4);
   assert.equal(summary(weightReadingsThrough(readings, energy, "2026-11-24"), "2026-11-24").latest.value, 73.2);
+});
+
+test("weight trends include the full history, source choice and calendar gaps before applying the range", () => {
+  const readings = [row("2024-01-01", 82, "weight"), row("2026-11-02", 80, "weight"), row("2026-11-07", 74, "weight")];
+  const energy = [
+    { day: "2023-12-28", weightSources: [{ source: "google", value: 84 }] },
+    { day: "2026-11-03", weightSources: [{ source: "google", value: 77 }] },
+    { day: "2026-11-07", weightSources: [{ source: "google", value: 88 }, { source: "apple", value: 75 }] },
+  ];
+  const observed = weightReadingsThrough(readings, energy, "2026-11-18");
+  assert.equal(observed[0].date, "2023-12-28");
+  assert.equal(observed.at(-1)?.value, 74);
+  assert.equal(weightReadingsThrough(readings, energy, "2026-11-18", { priority: ["apple"], hidden: ["google"] }).at(-1)?.value, 75);
+  const full = weightTrend(observed, "2026-11-18");
+  assert.equal(full[0].average, 84);
+  assert.equal(full.find((point) => point.date === "2024-01-08")?.average, null);
+  assert.equal(full.some((point) => point.date === "2025-01-01"), false);
+
+  const recent = weightTrend(observed, "2026-11-18", "2026-11-07");
+  assert.deepEqual(recent[0], { date: "2026-11-07", value: 74, average: 77, count: 3 });
+  assert.deepEqual(recent[1], { date: "2026-11-08", value: null, average: 77, count: 3 });
+  assert.deepEqual(recent[2], { date: "2026-11-09", value: null, average: 75.5, count: 2 });
+  assert.deepEqual(recent.at(-1), { date: "2026-11-14", value: null, average: null, count: 0 });
 });
 
 test("recomp compares adjacent 28-day periods", () => {
