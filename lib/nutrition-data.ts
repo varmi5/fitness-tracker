@@ -239,36 +239,19 @@ export async function upsertSyncedWeight(
   weightKg: number,
   note: string,
 ) {
-  const existing = await tx
-    .select({ id: measurement.id, note: measurement.note })
-    .from(measurement)
-    .where(
-      and(
-        eq(measurement.userId, userId),
-        eq(measurement.metric, "weight"),
-        eq(measurement.side, "none"),
-        eq(measurement.date, date),
-      ),
-    );
-  const current = existing[0];
-  if (!current) {
-    await tx.insert(measurement).values({
-      id: randomUUID(),
-      userId,
-      metric: "weight",
-      side: "none",
-      date,
-      value: weightKg,
-      note,
-    });
-    return;
-  }
-  if (!current.note || current.note.startsWith("Synced") || current.note.startsWith("Imported")) {
-    await tx
-      .update(measurement)
-      .set({ value: weightKg, note })
-      .where(eq(measurement.id, current.id));
-  }
+  await tx.insert(measurement).values({
+    id: randomUUID(),
+    userId,
+    metric: "weight",
+    side: "none",
+    date,
+    value: weightKg,
+    note,
+  }).onConflictDoUpdate({
+    target: [measurement.userId, measurement.metric, measurement.side, measurement.date],
+    set: { value: weightKg, note },
+    setWhere: sql`${measurement.note} LIKE 'Synced%' OR ${measurement.note} LIKE 'Imported%'`,
+  });
 }
 
 export function nutritionData(db: AuthDatabase, userId: string) {

@@ -2975,7 +2975,6 @@ details.settings-accordion[open] > summary.settings-accordion-summary .settings-
 .weight-history-legend { display: flex; flex-wrap: wrap; gap: .4rem 1rem; font-size: .8rem; }
 .weight-history-legend span { display: inline-flex; align-items: center; gap: .4rem; }
 .weight-history-legend i { width: 1rem; height: 3px; border-radius: 3px; background: var(--accent); }
-.weight-history-legend span + span i { width: .45rem; height: .45rem; border-radius: 50%; background: var(--accent-2); }
 .weight-history-tooltip {
   display: grid;
   gap: .2rem;

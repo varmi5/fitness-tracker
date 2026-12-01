@@ -123,6 +123,30 @@ export function weightTrend(readings: Reading[], through: string, from?: string)
   return points;
 }
 
+export function weeklyWeightTrend(readings: Reading[], through: string, from?: string) {
+  const inRange = readings.filter((reading) => reading.date <= through && (!from || reading.date >= from))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const weeks = new Map<string, Reading[]>();
+  for (const reading of inRange) {
+    const weekday = new Date(`${reading.date}T00:00:00Z`).getUTCDay();
+    const monday = shiftDate(reading.date, -((weekday + 6) % 7));
+    const week = weeks.get(monday) ?? [];
+    week.push(reading);
+    weeks.set(monday, week);
+  }
+
+  const points: { date: string; through: string; average: number | null; count: number }[] = [];
+  for (const [monday, readings] of weeks) {
+    const previous = points.at(-1);
+    if (previous && shiftDate(previous.date, 7) < monday) {
+      points.push({ date: shiftDate(previous.date, 7), through: shiftDate(previous.date, 13), average: null, count: 0 });
+    }
+    const sunday = shiftDate(monday, 6);
+    points.push({ date: monday, through: sunday < through ? sunday : through, average: average(readings), count: readings.length });
+  }
+  return { points, latest: inRange.at(-1) };
+}
+
 export function summary(readings: Reading[], today: string) {
   const sorted = [...readings].filter((r) => r.date <= today).sort((a, b) => b.date.localeCompare(a.date));
   const latest = sorted[0];

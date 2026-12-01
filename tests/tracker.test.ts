@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { average, movingAverage, recomp, summary, weightReadingsThrough, weightTrend, type Reading } from "../lib/metrics";
+import { average, movingAverage, recomp, summary, weeklyWeightTrend, weightReadingsThrough, weightTrend, type Reading } from "../lib/metrics";
 import { createAuth } from "../lib/auth";
 import { signupMode } from "../lib/signup-config";
 import { logInput, trackerData } from "../lib/tracker-data";
@@ -107,6 +107,25 @@ test("weight trends include the full history, source choice and calendar gaps be
   assert.deepEqual(recent[1], { date: "2026-11-08", value: null, average: 77, count: 3 });
   assert.deepEqual(recent[2], { date: "2026-11-09", value: null, average: 75.5, count: 2 });
   assert.deepEqual(recent.at(-1), { date: "2026-11-14", value: null, average: null, count: 0 });
+});
+
+test("weekly weight averages group Monday to Sunday and leave gaps for weeks with no weigh-ins", () => {
+  const readings = [
+    row("2026-11-24", 73, "weight"),
+    row("2026-11-08", 76, "weight"),
+    row("2026-11-09", 74, "weight"),
+    row("2026-11-15", 72, "weight"),
+    row("2026-11-23", 71, "weight"),
+    row("2026-11-25", 75, "weight"),
+  ];
+  const { points, latest } = weeklyWeightTrend(readings, "2026-11-24", "2026-11-09");
+  assert.deepEqual(points, [
+    { date: "2026-11-09", through: "2026-11-15", average: 73, count: 2 },
+    { date: "2026-11-16", through: "2026-11-22", average: null, count: 0 },
+    { date: "2026-11-23", through: "2026-11-24", average: 72, count: 2 },
+  ]);
+  assert.equal(latest?.date, "2026-11-24");
+  assert.equal(weeklyWeightTrend(readings, "2026-11-24", "2026-11-13").points[0].average, 72);
 });
 
 test("recomp compares adjacent 28-day periods", () => {

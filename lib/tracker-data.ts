@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, isNotNull } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
 import type { AuthDatabase } from "./auth";
 import { dailyEnergy, measurement, profile, user } from "./schema";
 import { metrics, type Units } from "./metrics";
@@ -68,12 +68,15 @@ export function trackerData(db: AuthDatabase, userId: string) {
       await db.transaction(async (tx) => {
         for (const entry of input.values) {
           const metric = metrics.find((item) => item.key === entry.key)!;
+          const note = input.note ?? (metric.metric === "weight"
+            ? sql`CASE WHEN ${measurement.note} LIKE 'Synced%' OR ${measurement.note} LIKE 'Imported%' THEN '' ELSE ${measurement.note} END`
+            : undefined);
           await tx.insert(measurement).values({
             id: randomUUID(), userId, metric: metric.metric, side: metric.side,
             date: input.date, value: entry.value, note: input.note ?? "",
           }).onConflictDoUpdate({
             target: [measurement.userId, measurement.metric, measurement.side, measurement.date],
-            set: { value: entry.value, ...(input.note === undefined ? {} : { note: input.note }) },
+            set: { value: entry.value, note },
           });
         }
       });

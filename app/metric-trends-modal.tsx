@@ -14,7 +14,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { weightReadingsThrough, weightTrend } from "../lib/metrics";
+import { weightReadingsThrough } from "../lib/metrics";
 import { WeightTrendChart } from "./weight-trend";
 import type { DailyNutritionView } from "../lib/nutrition-data";
 import { addDays } from "../lib/nutrition-model";
@@ -135,12 +135,11 @@ export function MetricTrendsModal({
       }));
   }, [days, nutrition90, history30, today]);
 
-  const weightChartData = useMemo(() => {
+  const weightReadings = useMemo(() => {
     if (metric !== "weight") return [];
-    const readings = weightReadingsThrough(tracker.readings, tracker.weightHistory ?? [...history30.days, ...(daily ? [daily] : [])],
+    return weightReadingsThrough(tracker.readings, tracker.weightHistory ?? [...history30.days, ...(daily ? [daily] : [])],
       today, settings.sourceSettings?.weight);
-    return weightTrend(readings, today, weightDays ? addDays(today, 1 - weightDays) : undefined);
-  }, [metric, weightDays, today, tracker.readings, tracker.weightHistory, history30, daily, settings.sourceSettings?.weight]);
+  }, [metric, today, tracker.readings, tracker.weightHistory, history30, daily, settings.sourceSettings?.weight]);
 
   const strainStats = useMemo(() => {
     const valid = strainChartData.filter((d) => d.overall != null);
@@ -329,7 +328,8 @@ export function MetricTrendsModal({
             </>
           )}
 
-          {metric === "weight" && <WeightTrendChart points={weightChartData} units={tracker.settings.units} />}
+          {metric === "weight" && <WeightTrendChart readings={weightReadings} through={today}
+            from={weightDays ? addDays(today, 1 - weightDays) : undefined} units={tracker.settings.units} />}
 
         </div>
       </div>
