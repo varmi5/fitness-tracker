@@ -844,13 +844,6 @@ button.card:active,
   border-top: 1px solid var(--border);
   padding: .7rem 1rem max(.8rem, env(safe-area-inset-bottom));
 }
-.meal-save-actions {
-  display: flex;
-  gap: .5rem;
-  flex-wrap: wrap;
-}
-.meal-save-actions button { flex: 1 1 11.5rem; white-space: normal; }
-
 .search-dock {
   display: grid;
   gap: .5rem;
@@ -2896,7 +2889,6 @@ details.settings-accordion[open] > summary.settings-accordion-summary .settings-
 .food-portion-picker .input-grid select { width: 100%; }
 .food-portion-totals { font-size: .82rem; font-variant-numeric: tabular-nums; }
 .food-previous-portions { display: flex; flex-wrap: wrap; gap: .35rem; }
-.food-review-footer > button { width: 100%; }
 
 .google-access-panel {
   display: grid;
@@ -2904,3 +2896,63 @@ details.settings-accordion[open] > summary.settings-accordion-summary .settings-
   justify-items: start;
 }
 .google-access-panel label { width: 100%; }
+
+.meal-basket-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .65rem;
+}
+.meal-screen .seg-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.meal-screen .modal-sheet[data-keyboard="open"] .meal-basket-bar { padding: .25rem .85rem; }
+.meal-screen .modal-sheet[data-keyboard="open"] .meal-basket-count small { display: none; }
+.meal-basket-bar > button { min-width: min(8rem, 42%); flex-shrink: 0; }
+.meal-basket-count { display: flex; align-items: center; gap: .55rem; min-width: 0; }
+.meal-basket-count svg { flex: none; color: var(--accent); }
+.meal-basket-count span { display: grid; gap: .08rem; font-size: .84rem; }
+.meal-basket-count small, .meal-basket-edit small, .meal-details summary small { color: var(--muted); }
+.meal-basket-list { border-block: 1px solid var(--border); }
+.meal-basket-empty { color: var(--muted); padding: 1rem .15rem; }
+.meal-basket-item + .meal-basket-item { border-top: 1px solid var(--border); }
+.meal-basket-row { display: flex; align-items: center; }
+.meal-basket-edit, .meal-basket-remove {
+  background: transparent;
+  color: var(--text);
+  border: 0;
+  box-shadow: none;
+  min-height: 44px;
+}
+.meal-basket-edit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: .5rem;
+  text-align: left;
+  white-space: normal;
+  justify-content: normal;
+  flex: 1;
+  min-width: 0;
+  padding: .6rem .3rem .6rem .15rem;
+}
+.meal-basket-edit > span:first-child { display: grid; gap: .14rem; overflow-wrap: anywhere; }
+.meal-basket-edit strong { font-weight: 650; }
+.meal-basket-energy { font-variant-numeric: tabular-nums; font-size: .82rem; white-space: nowrap; }
+.meal-basket-edit svg, .meal-basket-remove { color: var(--muted); }
+.meal-basket-remove { width: 44px; flex: none; padding: 0; }
+.meal-basket-edit[aria-expanded="true"] > svg, .meal-details[open] summary > svg { transform: rotate(180deg); }
+.meal-basket-item .food-item-card { padding: .5rem .15rem .8rem; }
+.meal-basket-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.meal-details { border-block: 1px solid var(--border); }
+.meal-details summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  cursor: pointer;
+  font-weight: 650;
+  list-style: none;
+}
+.meal-details summary::-webkit-details-marker { display: none; }
+.meal-details summary small { margin-inline-start: auto; font-weight: normal; }
+.meal-details-fields { display: grid; gap: .7rem; padding: .3rem 0 1rem; }
+.meal-template-option { display: flex; align-items: center; gap: .5rem; }
+.meal-template-option input { width: auto; min-height: 0; }

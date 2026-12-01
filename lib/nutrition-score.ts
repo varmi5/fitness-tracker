@@ -4,6 +4,8 @@ import type { EstimationMethod, FoodQualityMeta, NutrientSummary } from "./nutri
 export type ScoreGrade = "A" | "B" | "C" | "D" | "E";
 export type NovaTier = 1 | 2 | 3 | 4;
 
+const NUTRITION_SCORE_VERSION = "nutrition-quality-v3-heuristic";
+
 export interface ScoreableItem {
   name: string;
   calories?: number | null;
@@ -73,7 +75,7 @@ export interface ItemQualityClassification {
 }
 
 export interface MealQualityScore {
-  algorithmVersion: "nutrition-quality-v2-heuristic";
+  algorithmVersion: typeof NUTRITION_SCORE_VERSION;
   coverage: "empty" | "partial" | "complete";
   unknownCalorieCount: number;
   missingMetadataCount: number;
@@ -87,7 +89,7 @@ export interface MealQualityScore {
 }
 
 export interface DailyNutritionScore {
-  algorithmVersion: "nutrition-quality-v2-heuristic";
+  algorithmVersion: typeof NUTRITION_SCORE_VERSION;
   unknownCalorieCount: number;
   missingMetadataCount: number;
   score: number | null;
@@ -134,6 +136,40 @@ function knownNonnegative(value: number | null | undefined): value is number {
 function completeNutrient(items: ScoreableItem[], key: "calories" | "proteinG" | "carbsG" | "fatG" | "fibreG"): number | null {
   return items.length && items.every((i) => knownNonnegative(i[key])) ? round1(items.reduce((s, i) => s + i[key]!, 0)) : null;
 }
+function isCondiment(item: ScoreableItem): boolean {
+  return Boolean(item.foodSnapshot?.qualityMeta?.categoriesTags?.some((tag) => /(?:^|:)condiments$/.test(tag))) ||
+    (!/\b(?:with|in)\b/i.test(item.name) && /\b(?:cholula|tabasco|sriracha|hot sauce|chilli sauce|chili sauce|pepper sauce|ketchup|mustard|mayonnaise|soy sauce)\b/i.test(item.name));
+}
+
+function isSmallCondimentPortion(item: ScoreableItem): boolean {
+  const portion = item.gramWeight ?? item.millilitreVolume;
+  return portion != null && portion > 0 && portion <= 15 && isCondiment(item);
+}
+
+function nutrientForScore(
+  items: ScoreableItem[],
+  key: "proteinG" | "carbsG" | "fatG" | "fibreG",
+  complete: number | null,
+  knownCalories: number,
+): number | null {
+  if (complete != null) return complete;
+  let recorded = 0;
+  let coveredCalories = 0;
+  for (const item of items) {
+    if (!knownNonnegative(item[key])) continue;
+    recorded += item[key];
+    if (knownNonnegative(item.calories)) coveredCalories += item.calories;
+  }
+  // Retain the recorded lower bound when a small addition is the only gap.
+  // The diary total still reports missing nutrition.
+  return knownCalories > 0 && coveredCalories >= 0.95 * knownCalories ? round1(recorded) : null;
+}
+
+function itemWithMealDetails(item: ScoreableItem, meal: ScoreableMeal): ScoreableItem {
+  if (meal.items.length !== 1) return item;
+  return { ...item, cookingMethod: item.cookingMethod ?? meal.cookingMethod, ingredients: item.ingredients ?? meal.ingredients };
+}
+
 function hasQualityMetadata(item: ScoreableItem): boolean {
   const meta = item.foodSnapshot?.qualityMeta;
   return Boolean(meta && (meta.novaGroup || meta.nutriScoreGrade || meta.nutriScoreScore != null || meta.cofidGroup));
@@ -262,10 +298,11 @@ export function classifyFoodQuality(item: ScoreableItem): ItemQualityClassificat
   if (item.foodSnapshot?.source === "Saved recipe" || item.estimationMethod === "recipe") wholeScore += 1.0;
 
   const isJuice = RE_JUICE.test(text);
-  const isVeg = RE_VEG.test(text) || cofid?.category === "veg";
-  const isFruit = !isJuice && (RE_FRUIT.test(text) || cofid?.category === "fruit");
-  const isLegumeNut = RE_LEGUME_NUT.test(text) || cofid?.category === "legume_nut";
-  const isWholeGrain = RE_WHOLEGRAIN.test(text);
+  const condiment = isCondiment(item);
+  const isVeg = !condiment && (RE_VEG.test(text) || cofid?.category === "veg");
+  const isFruit = !condiment && !isJuice && (RE_FRUIT.test(text) || cofid?.category === "fruit");
+  const isLegumeNut = !condiment && (RE_LEGUME_NUT.test(text) || cofid?.category === "legume_nut");
+  const isWholeGrain = !condiment && RE_WHOLEGRAIN.test(text);
   const isFish = RE_FISH_OMEGA.test(text) || cofid?.category === "fish";
   const isLeanProtein = RE_LEAN_PROTEIN.test(text) || cofid?.category === "lean_protein";
   const isHealthyOil = RE_HEALTHY_OIL.test(text) || (cofid?.category === "oil" && !/butter|lard|ghee|palm/i.test(text));
@@ -337,7 +374,10 @@ export function classifyFoodQuality(item: ScoreableItem): ItemQualityClassificat
 
   if (meta?.sodiumMg != null && meta.sodiumMg >= 600) {
     macroQuality -= clamp(Math.round((meta.sodiumMg - 500) / 150), 2, 12);
-    signals.sodiumRiskPoints += 1;
+    const isDash = isSmallCondimentPortion(item);
+    if (!isDash || meta.sodiumMg * (item.gramWeight ?? item.millilitreVolume ?? 0) / 100 >= 200) {
+      signals.sodiumRiskPoints += 1;
+    }
   }
 
   // Final NOVA classification: explicit Open Food Facts NOVA takes precedence if available, else logistic sigmoid threshold
@@ -380,7 +420,7 @@ export function classifyFoodQuality(item: ScoreableItem): ItemQualityClassificat
 export function scoreMealNutrition(meal: ScoreableMeal, macroTargets?: MacroPlan): MealQualityScore {
   const items = meal.items ?? [];
   if (!items.length) {
-    return { algorithmVersion: "nutrition-quality-v2-heuristic", coverage: "empty", unknownCalorieCount: 0, missingMetadataCount: 0, score: null, grade: null, novaAvg: null, fibreG: null, unknownFibreCount: 0, topTag: null, contributors: [] };
+    return { algorithmVersion: NUTRITION_SCORE_VERSION, coverage: "empty", unknownCalorieCount: 0, missingMetadataCount: 0, score: null, grade: null, novaAvg: null, fibreG: null, unknownFibreCount: 0, topTag: null, contributors: [] };
   }
 
   let weightSum = 0;
@@ -393,11 +433,7 @@ export function scoreMealNutrition(meal: ScoreableMeal, macroTargets?: MacroPlan
   const tagFreq = new Map<string, number>();
 
   for (const raw of items) {
-    const item: ScoreableItem = {
-      ...raw,
-      cookingMethod: raw.cookingMethod ?? meal.cookingMethod,
-      ingredients: raw.ingredients ?? meal.ingredients,
-    };
+    const item = itemWithMealDetails(raw, meal);
     const cls = classifyFoodQuality(item);
     const weight = knownNonnegative(item.calories) ? item.calories : 0;
     if (!knownNonnegative(item.calories)) unknownCalorieCount++;
@@ -417,15 +453,18 @@ export function scoreMealNutrition(meal: ScoreableMeal, macroTargets?: MacroPlan
   const baseScore = weightSum > 0 ? scoreWeighted / weightSum : null;
   const proteinG = completeNutrient(items, "proteinG");
   const fibreG = unknownFibreCount === 0 ? round1(knownFibreSum) : null;
-  const proteinBoost = proteinG != null && proteinG >= 25 ? 4 : proteinG != null && proteinG >= 15 ? 2 : 0;
+  const usableEnergy = items.every((item) => knownNonnegative(item.calories) || isSmallCondimentPortion(item));
+  const scoringProtein = usableEnergy ? nutrientForScore(items, "proteinG", proteinG, weightSum) : proteinG;
+  const scoringFibre = usableEnergy ? nutrientForScore(items, "fibreG", fibreG, weightSum) : fibreG;
+  const proteinBoost = scoringProtein != null && scoringProtein >= 25 ? 4 : scoringProtein != null && scoringProtein >= 15 ? 2 : 0;
   const fibrePerMealTarget = (macroTargets?.fibreG ?? 30) / 3.5;
-  const fibreBoost = fibreG != null && fibreG >= fibrePerMealTarget ? 5 : fibreG != null && fibreG >= 4 ? 2 : 0;
+  const fibreBoost = scoringFibre != null && scoringFibre >= fibrePerMealTarget ? 5 : scoringFibre != null && scoringFibre >= 4 ? 2 : 0;
 
   const finalScore = baseScore == null ? null : clamp(Math.round(baseScore + proteinBoost + fibreBoost), 1, 100);
   const sortedTags = [...tagFreq.entries()].sort((a, b) => b[1] - a[1]);
 
   return {
-    algorithmVersion: "nutrition-quality-v2-heuristic",
+    algorithmVersion: NUTRITION_SCORE_VERSION,
     coverage: unknownCalorieCount || missingMetadataCount || unknownFibreCount || proteinG == null ? "partial" : "complete",
     unknownCalorieCount, missingMetadataCount,
     score: finalScore,
@@ -444,13 +483,7 @@ export function scoreDayNutrition(
   targetCalories: number,
   macroTargets: MacroPlan,
 ): DailyNutritionScore {
-  const allItems = meals.flatMap((m) =>
-    m.items.map((item) => ({
-      ...item,
-      cookingMethod: item.cookingMethod ?? m.cookingMethod,
-      ingredients: item.ingredients ?? m.ingredients,
-    })),
-  );
+  const allItems = meals.flatMap((meal) => meal.items.map((item) => itemWithMealDetails(item, meal)));
 
   if (allItems.length === 0) {
     return {
@@ -458,7 +491,7 @@ export function scoreDayNutrition(
       grade: null,
       locked: true,
       coverage: "empty",
-      algorithmVersion: "nutrition-quality-v2-heuristic",
+      algorithmVersion: NUTRITION_SCORE_VERSION,
       unknownCalorieCount: 0, missingMetadataCount: 0,
       qualitySubscore: null,
       fibreSubscore: null,
@@ -555,16 +588,19 @@ export function scoreDayNutrition(
   const proteinG = completeNutrient(allItems, "proteinG");
   const carbsG = completeNutrient(allItems, "carbsG");
   const fatG = completeNutrient(allItems, "fatG");
-  const completeCalories = completeNutrient(allItems, "calories");
+  const usableEnergy = kcal > 0 && allItems.every((item) => knownNonnegative(item.calories) || isSmallCondimentPortion(item));
+  const scoringFibre = usableEnergy ? nutrientForScore(allItems, "fibreG", fibreG, kcal) : null;
+  const scoringProtein = usableEnergy ? nutrientForScore(allItems, "proteinG", proteinG, kcal) : null;
+  const scoringFat = usableEnergy ? nutrientForScore(allItems, "fatG", fatG, kcal) : null;
   const fibreTargetG = macroTargets.fibreG;
   let fibreSubscore: number | null = null;
-  if (fibreG != null && fibreTargetG > 0 && completeCalories != null && completeCalories > 0) {
+  if (scoringFibre != null && fibreTargetG > 0) {
     // Scale expected fibre softly if early in the day, or against full daily target once >= 55% target kcal logged
     const progressFactor = targetCalories > 0 ? clamp(Math.max(0.45, kcal / targetCalories), 0.45, 1) : 1;
     const expectedFibre = Math.max(6, fibreTargetG * progressFactor);
-    const targetPct = clamp(fibreG / expectedFibre, 0, 1.15);
+    const targetPct = clamp(scoringFibre / expectedFibre, 0, 1.15);
 
-    const carbToFibreRatio = carbsG != null && fibreG > 0 ? round1(carbsG / fibreG) : null;
+    const carbToFibreRatio = carbsG != null && scoringFibre > 0 ? round1(carbsG / scoringFibre) : null;
     const ratioScore = carbToFibreRatio == null
       ? null
       : carbToFibreRatio <= 5
@@ -583,18 +619,18 @@ export function scoreDayNutrition(
       "positive",
       fibreContribPts,
       15,
-      `${round1(fibreG)} / ${fibreTargetG}g${unknownFibreCount ? ` (${unknownFibreCount} item missing)` : ""}`,
+      `${fibreG == null ? "At least " : ""}${scoringFibre} / ${fibreTargetG}g`,
     );
   }
 
   // Protein alignment score
   let proteinSubscore: number | null = null;
-  if (proteinG != null && macroTargets.proteinG > 0 && completeCalories != null && completeCalories > 0) {
+  if (scoringProtein != null && macroTargets.proteinG > 0) {
     const pFactor = targetCalories > 0 ? clamp(Math.max(0.45, kcal / targetCalories), 0.45, 1) : 1;
     const expectedProt = Math.max(20, macroTargets.proteinG * pFactor);
-    proteinSubscore = clamp(Math.round((proteinG / expectedProt) * 90 + (protRichPts > 0 ? 10 : 0)), 15, 100);
+    proteinSubscore = clamp(Math.round((scoringProtein / expectedProt) * 90 + (protRichPts > 0 ? 10 : 0)), 15, 100);
     const protPts = Math.round((proteinSubscore / 100) * 10);
-    addContrib("protein", "Protein Balance", "positive", protPts, 10, `${round1(proteinG)} / ${macroTargets.proteinG}g`);
+    addContrib("protein", "Protein Balance", "positive", protPts, 10, `${proteinG == null ? "At least " : ""}${scoringProtein} / ${macroTargets.proteinG}g`);
   }
 
   // Negative contributors
@@ -622,11 +658,11 @@ export function scoreDayNutrition(
   const aheiPoints = vegPts + fruitPts + grainPts + legPts + protRichPts - upfPenalty - sugarPenalty - meatPenalty - alcoholPenalty - satSodiumPenalty;
   const qualitySubscore = avgItemQuality == null ? null : clamp(Math.round(avgItemQuality * 0.55 + (52 + aheiPoints) * 0.45), 5, 100);
 
-  let balanceSubscore: number | null = completeCalories != null && completeCalories > 0 && fatG != null ? 78 : null;
+  let balanceSubscore: number | null = scoringFat != null ? 78 : null;
   if (balanceSubscore != null && kcal > 0 && targetCalories > 0) {
     const calRatio = kcal / targetCalories;
     if (calRatio > 1.25) balanceSubscore -= Math.min(35, Math.round((calRatio - 1.25) * 80));
-    if (fatG != null && fatG * 9 / Math.max(1, kcal) > 0.55) balanceSubscore -= 12;
+    if (scoringFat != null && scoringFat * 9 / Math.max(1, kcal) > 0.55) balanceSubscore -= 12;
   }
   if (balanceSubscore != null) balanceSubscore = clamp(balanceSubscore - Math.round(satSodiumPenalty * 1.5), 15, 100);
 
@@ -657,7 +693,7 @@ export function scoreDayNutrition(
     score: finalScore,
     grade: scoreToGrade(finalScore),
     locked,
-    algorithmVersion: "nutrition-quality-v2-heuristic",
+    algorithmVersion: NUTRITION_SCORE_VERSION,
     unknownCalorieCount, missingMetadataCount,
     coverage: unknownCalorieCount || unknownFibreCount || missingMetadataCount || proteinG == null || fatG == null || carbsG == null ? "partial" : locked ? "early" : "complete",
     qualitySubscore,
