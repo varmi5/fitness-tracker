@@ -298,9 +298,9 @@ try {
   const approvedAccess = await (await getGoogleAccess(memberHeaders)).json();
   assert.equal(approvedAccess.status, "approved");
   assert.equal(approvedAccess.email, testerEmail);
-  const consent = new URL((await startGoogleConnect()).headers.get("location"));
-  assert.equal(consent.origin, "https://accounts.google.com");
-  assert.equal(consent.searchParams.get("login_hint"), testerEmail);
+  const googleConsentUrl = new URL((await startGoogleConnect()).headers.get("location"));
+  assert.equal(googleConsentUrl.origin, "https://accounts.google.com");
+  assert.equal(googleConsentUrl.searchParams.get("login_hint"), testerEmail);
   console.log("Google Health one-time invite, owner-only queue, private approval and OAuth start gate passed.");
 
   await stopApp();
