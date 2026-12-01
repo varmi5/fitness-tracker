@@ -544,7 +544,8 @@ export function SettingsView({
                 <option value="auto">Auto (Fitbit &gt; Oura &gt; Whoop &gt; Apple &gt; Garmin)</option>
                 <option value="google">Fitbit Air / Google Health</option>
                 <option value="apple">Apple Watch (Apple Health)</option>
-                <option value="garmin">Garmin</option>
+                <option value="garmin">Garmin via Open Wearables</option>
+                <option value="garmin_personal">Garmin Personal</option>
                 <option value="oura">Oura Ring</option>
                 <option value="whoop">WHOOP</option>
                 <option value="health_connect">Android Health Connect</option>
@@ -557,7 +558,8 @@ export function SettingsView({
               <select value={primaryWorkoutSource} onChange={(e) => setPrimaryWorkoutSource(e.target.value)}>
                 <option value="auto">Auto (Apple &gt; Garmin &gt; Polar &gt; Fitbit)</option>
                 <option value="apple">Apple Watch (Apple Health)</option>
-                <option value="garmin">Garmin</option>
+                <option value="garmin">Garmin via Open Wearables</option>
+                <option value="garmin_personal">Garmin Personal</option>
                 <option value="google">Fitbit Air / Google Health</option>
                 <option value="polar">Polar</option>
                 <option value="suunto">Suunto</option>
@@ -853,6 +855,42 @@ export function SettingsView({
             />
           </label>
           <Button variant="secondary" disabled={busy} type="submit">Import saved health data</Button>
+        </form>
+      </SettingsDropdown>
+
+      {isOwner && <SettingsDropdown id="garmin-personal-settings" title="Garmin Personal" subtitle="Sync directly from your Garmin account">
+        <p>Set your Garmin Personal API key on the server, then sync the last 14 days of workouts, activity and sleep.</p>
+        <p>Use Live Wearables mode to show these metrics. Set your preference in Data Sources if Garmin also syncs through Open Wearables.</p>
+        <div className="button-row">
+          <Button variant="secondary" disabled={busy} type="button" onClick={() => void onNutritionAction({ action: "sync-garmin-personal" }, "No Garmin records found in the last 14 days.")}>Sync Garmin Personal</Button>
+          <a href="https://developer.garmin.com/gc-developer-program/personal/personal-faq/" target="_blank" rel="noreferrer">Get a Personal API key</a>
+        </div>
+      </SettingsDropdown>}
+
+      <SettingsDropdown id="myfitnesspal-settings" title="MyFitnessPal" subtitle="Import meal summaries from your nutrition history">
+        <form onSubmit={async (event) => {
+          event.preventDefault();
+          const form = event.currentTarget;
+          const file = new FormData(form).get("nutritionCsv");
+          if (!(file instanceof File) || !file.size || file.size > 500_000) {
+            onMessage("Choose a Nutrition CSV file under 500 KB.");
+            return;
+          }
+          try {
+            if (await onNutritionAction({ action: "import-myfitnesspal", rawText: await file.text() }, "MyFitnessPal import complete.")) form.reset();
+          } catch {
+            onMessage("Could not read the Nutrition CSV.");
+          }
+        }}>
+          <p>Unzip your MyFitnessPal export and choose the Nutrition CSV. FitnessTrackr imports meal totals and skips dates with other diary entries. Meals without a time use standard meal times.</p>
+          <label className="drop-zone">
+            <span>Choose Nutrition CSV</span>
+            <input type="file" name="nutritionCsv" accept=".csv,text/csv" required />
+          </label>
+          <div className="button-row">
+            <Button variant="secondary" disabled={busy} type="submit">Import meal summaries</Button>
+            <a href="https://support.myfitnesspal.com/hc/en-us/articles/360032273352" target="_blank" rel="noreferrer">Export instructions</a>
+          </div>
         </form>
       </SettingsDropdown>
 

@@ -1101,7 +1101,7 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
       if (!response.ok) throw new Error(payload.message ?? "Could not save.");
 
       const sourceRulesChanged = action.action === "preferences" && Boolean((action.data as { sourceSettings?: object })?.sourceSettings);
-      if (action.action === "delete" || sourceRulesChanged) {
+      if (action.action === "delete" || action.action === "import-myfitnesspal" || action.action === "sync-garmin-personal" || sourceRulesChanged) {
         invalidateDayCache(undefined, true);
         await clearBrowserCache();
       }
@@ -1138,7 +1138,12 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
         await refreshTracker().catch(() => null);
       }
       void refreshSyncToken().catch(() => null);
-      if (action.action === "import-health-file") {
+      if (action.action === "import-myfitnesspal") {
+        const skipped = payload.daysSkipped ? ` Skipped ${payload.daysSkipped} date(s) with existing diary entries.` : "";
+        showToast(`Imported ${payload.mealsImported} new meal summaries.${skipped}`, "success");
+        return true;
+      }
+      if (action.action === "import-health-file" || action.action === "sync-garmin-personal") {
         const parts: string[] = [];
         if (payload.energyImported) parts.push(`${payload.energyImported} day(s) of energy`);
         if (payload.sleepImported) parts.push(`${payload.sleepImported} sleep session(s)`);

@@ -10,6 +10,7 @@ export const ENERGY_SOURCES = [
   "health_connect",
   "samsung",
   "garmin",
+  "garmin_personal",
   "whoop",
   "oura",
   "polar",

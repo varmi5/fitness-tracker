@@ -116,6 +116,11 @@ Syncs resistance-training workouts (exercises, sets, reps, weights, RPE) and pai
 ### Open Wearables (Beta)
 Integrates with a self-hosted [Open Wearables](https://openwearables.io) companion instance for **Apple Health, Android Health Connect, Garmin, Oura, WHOOP, and Strava** via pairing codes (`OPEN_WEARABLES_API_URL`, `OPEN_WEARABLES_API_KEY`, `OPEN_WEARABLES_DEVELOPER_EMAIL`, `OPEN_WEARABLES_DEVELOPER_PASSWORD`). Leave those blank if you don't run Open Wearables.
 
+### Garmin Personal and MyFitnessPal
+
+- Create a [Garmin Personal API key](https://developer.garmin.com/gc-developer-program/personal/personal-faq/) for your own account and store it as `GARMIN_PERSONAL_API_KEY` in the server environment. The owner can sync the last 14 days in **Settings → Garmin Personal**. Select **Live Wearables** to see wearable metrics. Garmin Personal and Garmin via Open Wearables appear separately in Data Sources.
+- Export **Nutrition** from [MyFitnessPal](https://support.myfitnesspal.com/hc/en-us/articles/360032273352), unzip the file and upload the Nutrition CSV in **Settings → MyFitnessPal**. The Premium export contains meal totals. Existing diary dates from other sources are skipped, and repeat uploads skip already imported summaries.
+
 ---
 
 ## Local Development, Making Changes & Testing
