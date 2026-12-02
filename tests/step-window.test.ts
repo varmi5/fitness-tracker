@@ -5,6 +5,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { AuthDatabase } from "../lib/auth";
 import { nutritionData } from "../lib/nutrition-data";
+import { localDay } from "../lib/nutrition-model";
 import * as schema from "../lib/schema";
 import { resolveDayStepCutoff } from "../lib/step-window";
 import { strainData } from "../lib/strain-data";
@@ -160,4 +161,60 @@ test("sleep-to-sleep step window shifts pre-sleep and 4am-fallback steps cleanly
   );
   const strainCal1 = await strainData(db, "SW-1").computeDay("2026-12-01");
   assert.equal(strainCal1.totalSteps, 8000);
+});
+
+test("resolveDayStepCutoff handles all global timezones including midnight DST, fractional offsets, and extreme zones", () => {
+  const cases: { tz: string; day: string; expectedMidnight: string; expectedFallback4am: string }[] = [
+    // Midnight DST spring-forward (00:00 jumps straight to 01:00) and fall-back
+    { tz: "America/Havana", day: "2026-03-08", expectedMidnight: "2026-03-08T05:00:00.000Z", expectedFallback4am: "2026-03-08T08:00:00.000Z" },
+    { tz: "America/Havana", day: "2026-11-01", expectedMidnight: "2026-11-01T04:00:00.000Z", expectedFallback4am: "2026-11-01T09:00:00.000Z" },
+    { tz: "America/Santiago", day: "2026-09-06", expectedMidnight: "2026-09-06T04:00:00.000Z", expectedFallback4am: "2026-09-06T07:00:00.000Z" },
+    { tz: "America/Santiago", day: "2026-04-05", expectedMidnight: "2026-04-05T04:00:00.000Z", expectedFallback4am: "2026-04-05T08:00:00.000Z" },
+    // Standard negative offset DST
+    { tz: "America/New_York", day: "2026-03-08", expectedMidnight: "2026-03-08T05:00:00.000Z", expectedFallback4am: "2026-03-08T08:00:00.000Z" },
+    { tz: "America/New_York", day: "2026-11-01", expectedMidnight: "2026-11-01T04:00:00.000Z", expectedFallback4am: "2026-11-01T09:00:00.000Z" },
+    { tz: "America/Adak", day: "2026-03-08", expectedMidnight: "2026-03-08T10:00:00.000Z", expectedFallback4am: "2026-03-08T13:00:00.000Z" },
+    // Half-hour and 45-minute fractional offsets
+    { tz: "Asia/Kolkata", day: "2026-06-15", expectedMidnight: "2026-06-14T18:30:00.000Z", expectedFallback4am: "2026-06-14T22:30:00.000Z" },
+    { tz: "Asia/Kathmandu", day: "2026-06-15", expectedMidnight: "2026-06-14T18:15:00.000Z", expectedFallback4am: "2026-06-14T22:15:00.000Z" },
+    { tz: "Pacific/Chatham", day: "2026-04-05", expectedMidnight: "2026-04-04T10:15:00.000Z", expectedFallback4am: "2026-04-04T15:15:00.000Z" },
+    // Southern hemisphere DST and extreme +14:00 offset
+    { tz: "Pacific/Auckland", day: "2026-04-05", expectedMidnight: "2026-04-04T11:00:00.000Z", expectedFallback4am: "2026-04-04T16:00:00.000Z" },
+    { tz: "Pacific/Auckland", day: "2026-09-27", expectedMidnight: "2026-09-26T12:00:00.000Z", expectedFallback4am: "2026-09-26T15:00:00.000Z" },
+    { tz: "Pacific/Kiritimati", day: "2026-06-15", expectedMidnight: "2026-06-14T10:00:00.000Z", expectedFallback4am: "2026-06-14T14:00:00.000Z" },
+  ];
+
+  for (const c of cases) {
+    const missing = resolveDayStepCutoff(c.day, null, c.tz);
+    assert.equal(missing.midnight.toISOString(), c.expectedMidnight, `${c.tz} ${c.day} midnight`);
+    assert.equal(missing.cutoff.toISOString(), c.expectedFallback4am, `${c.tz} ${c.day} 4am fallback`);
+    assert.equal(localDay(missing.midnight, c.tz), c.day, `${c.tz} ${c.day} midnight belongs to day`);
+    assert.ok(localDay(new Date(missing.midnight.getTime() - 1), c.tz) < c.day, `${c.tz} ${c.day} 1ms before midnight is prior day`);
+
+    // Pre-midnight sleepStart produces 0-width shift
+    const beforeMidnight = new Date(missing.midnight.getTime() - 30 * 60_000);
+    const earlySleep = resolveDayStepCutoff(c.day, beforeMidnight, c.tz);
+    assert.equal(earlySleep.cutoff.getTime(), earlySleep.midnight.getTime(), `${c.tz} ${c.day} pre-midnight`);
+
+    // Post-midnight sleepStart within window uses sleepStart verbatim
+    const afterMidnight = new Date(missing.midnight.getTime() + 90 * 60_000);
+    const lateSleep = resolveDayStepCutoff(c.day, afterMidnight, c.tz);
+    assert.equal(lateSleep.cutoff.getTime(), afterMidnight.getTime(), `${c.tz} ${c.day} post-midnight`);
+
+    // Afternoon nap (>08:00 local) falls back to 04:00 local
+    const nap = new Date(missing.midnight.getTime() + 14 * 3600_000);
+    const napOnly = resolveDayStepCutoff(c.day, nap, c.tz);
+    assert.equal(napOnly.cutoff.toISOString(), c.expectedFallback4am, `${c.tz} ${c.day} nap fallback`);
+  }
+});
+
+test("resolveDayStepCutoff reuses cached Intl.DateTimeFormat instances across many days", (t) => {
+  const dtfMock = t.mock.method(Intl, "DateTimeFormat");
+  for (let i = 0; i < 200; i++) {
+    const day = new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10);
+    resolveDayStepCutoff(day, null, "Asia/Tokyo");
+    resolveDayStepCutoff(day, null, "America/Chicago");
+  }
+  // At most 1 localDay formatter + 1 offset formatter per fresh timezone (never 1 per day).
+  assert.ok(dtfMock.mock.callCount() <= 4, `expected <= 4 DateTimeFormat allocations, got ${dtfMock.mock.callCount()}`);
 });

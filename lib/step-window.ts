@@ -1,15 +1,19 @@
 import { sql } from "drizzle-orm";
 import type { AuthDatabase } from "./auth";
-import { addDays, resolveLocalDateTime } from "./nutrition-model";
+import {
+  DEFAULT_TIMEZONE,
+  addDays,
+  isValidTimezone,
+  resolveLocalDateTime,
+  resolveLocalDayStart,
+} from "./nutrition-model";
 
 export function resolveDayStepCutoff(
   day: string,
   sleepStart: Date | string | null | undefined,
   timezone: string,
 ): { midnight: Date; cutoff: Date } {
-  const midnight = resolveLocalDateTime(day, "00:00", timezone);
-  const fallback4am = resolveLocalDateTime(day, "04:00", timezone);
-  const maxLateBedtime = resolveLocalDateTime(day, "08:00", timezone);
+  const midnight = resolveLocalDayStart(day, timezone);
 
   if (sleepStart != null) {
     const start = sleepStart instanceof Date ? sleepStart : new Date(sleepStart);
@@ -17,13 +21,15 @@ export function resolveDayStepCutoff(
       if (start <= midnight) {
         return { midnight, cutoff: midnight };
       }
+      const maxLateBedtime = resolveLocalDateTime(day, "08:00", timezone);
       if (start <= maxLateBedtime) {
         return { midnight, cutoff: start };
       }
     }
   }
 
-  return { midnight, cutoff: fallback4am };
+  const fallback4am = resolveLocalDateTime(day, "04:00", timezone);
+  return { midnight, cutoff: fallback4am > midnight ? fallback4am : midnight };
 }
 
 export async function loadPostMidnightStepShifts(
@@ -34,11 +40,12 @@ export async function loadPostMidnightStepShifts(
   sleepStartByDay: Map<string, Date | string | null | undefined>,
 ): Promise<Map<string, Map<string, number>>> {
   const shifts = new Map<string, Map<string, number>>();
+  const safeTz = isValidTimezone(timezone) ? timezone : DEFAULT_TIMEZONE;
   const uniqueDays = [...new Set(days)];
   const windows: { day: string; midnight: Date; cutoff: Date }[] = [];
 
   for (const day of uniqueDays) {
-    const { midnight, cutoff } = resolveDayStepCutoff(day, sleepStartByDay.get(day), timezone);
+    const { midnight, cutoff } = resolveDayStepCutoff(day, sleepStartByDay.get(day), safeTz);
     if (cutoff.getTime() > midnight.getTime()) {
       windows.push({ day, midnight, cutoff });
     }

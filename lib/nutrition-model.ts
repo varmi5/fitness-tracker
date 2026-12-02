@@ -46,61 +46,85 @@ export function isValidTimezone(tz: string): boolean {
   }
 }
 
+const maxCachedFormatters = 64;
 const localDayFormatters = new Map<string, Intl.DateTimeFormat>();
-const maxLocalDayFormatters = 64;
+const localTimeFormatters = new Map<string, Intl.DateTimeFormat>();
+const offsetFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function getCachedFormatter(
+  cache: Map<string, Intl.DateTimeFormat>,
+  timezone: string,
+  create: () => Intl.DateTimeFormat,
+): Intl.DateTimeFormat {
+  let formatter = cache.get(timezone);
+  if (!formatter) {
+    // Wearable syncs and step-window calculations can format many records in the same timezone.
+    formatter = create();
+    if (cache.size >= maxCachedFormatters) {
+      const oldest = cache.keys().next();
+      if (!oldest.done) cache.delete(oldest.value);
+    }
+    cache.set(timezone, formatter);
+  }
+  return formatter;
+}
 
 export function localDay(isoOrDate: string | Date, timezone = DEFAULT_TIMEZONE): string {
-  let formatter = localDayFormatters.get(timezone);
-  if (!formatter) {
-    // Wearable syncs can format tens of thousands of samples in the same timezone.
-    formatter = new Intl.DateTimeFormat("en-CA", {
+  const formatter = getCachedFormatter(localDayFormatters, timezone, () =>
+    new Intl.DateTimeFormat("en-CA", {
       timeZone: timezone,
       year: "numeric",
       month: "2-digit",
       day: "2-digit",
-    });
-    if (localDayFormatters.size >= maxLocalDayFormatters) {
-      const oldest = localDayFormatters.keys().next();
-      if (!oldest.done) localDayFormatters.delete(oldest.value);
-    }
-    localDayFormatters.set(timezone, formatter);
-  }
+    }),
+  );
   const date = isoOrDate instanceof Date ? isoOrDate : new Date(isoOrDate);
   return formatter.format(date);
 }
 
 export function localTime(isoOrDate: string | Date, timezone = DEFAULT_TIMEZONE): string {
+  const formatter = getCachedFormatter(localTimeFormatters, timezone, () =>
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone: timezone,
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }),
+  );
   const date = isoOrDate instanceof Date ? isoOrDate : new Date(isoOrDate);
-  const formatted = new Intl.DateTimeFormat("en-GB", {
-    timeZone: timezone,
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).format(date);
+  const formatted = formatter.format(date);
   return formatted.startsWith("24:") ? "00:" + formatted.slice(3) : formatted;
 }
 
 function timezoneOffsetMinutes(utcGuessMs: number, timezone: string): number {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: timezone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-  }).formatToParts(new Date(utcGuessMs));
-  const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
-  const hour = map.hour === "24" ? "00" : map.hour;
-  const asUtc = Date.UTC(
-    Number(map.year),
-    Number(map.month) - 1,
-    Number(map.day),
-    Number(hour),
-    Number(map.minute),
-    Number(map.second),
+  const formatter = getCachedFormatter(offsetFormatters, timezone, () =>
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone: timezone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+    }),
   );
+  const parts = formatter.formatToParts(new Date(utcGuessMs));
+  let year = 0;
+  let month = 1;
+  let day = 1;
+  let hour = 0;
+  let minute = 0;
+  let second = 0;
+  for (const part of parts) {
+    if (part.type === "year") year = Number(part.value);
+    else if (part.type === "month") month = Number(part.value);
+    else if (part.type === "day") day = Number(part.value);
+    else if (part.type === "hour") hour = part.value === "24" ? 0 : Number(part.value);
+    else if (part.type === "minute") minute = Number(part.value);
+    else if (part.type === "second") second = Number(part.value);
+  }
+  const asUtc = Date.UTC(year, month - 1, day, hour, minute, second);
   return (asUtc - utcGuessMs) / 60000;
 }
 
@@ -115,6 +139,22 @@ export function resolveLocalDateTime(day: string, time = "12:00", timezone = DEF
     candidate = utcNaive - offset2 * 60000;
   }
   return new Date(candidate);
+}
+
+export function resolveLocalDayStart(day: string, timezone = DEFAULT_TIMEZONE): Date {
+  const midnight = resolveLocalDateTime(day, "00:00", timezone).getTime();
+  if (localDay(new Date(midnight), timezone) >= day && localDay(new Date(midnight - 1), timezone) < day) {
+    return new Date(midnight);
+  }
+  // Some timezones (e.g. America/Havana, America/Santiago) skip or repeat 00:00 on DST transitions.
+  let before = midnight - 2 * 86_400_000;
+  let after = midnight + 2 * 86_400_000;
+  while (after - before > 1) {
+    const middle = Math.floor((before + after) / 2);
+    if (localDay(new Date(middle), timezone) < day) before = middle;
+    else after = middle;
+  }
+  return new Date(after);
 }
 
 export function addDays(day: string, offset: number): string {
