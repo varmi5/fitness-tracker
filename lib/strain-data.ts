@@ -7,6 +7,7 @@ import { MUSCLE_GROUPS, type MuscleGroup } from "./muscle-map";
 import { addDays, dayRange } from "./nutrition-model";
 import {
   DEFAULT_ENERGY_PRIORITY,
+  DEFAULT_RECOVERY_PRIORITY,
   DEFAULT_WORKOUT_PRIORITY,
   dedupeWorkoutsAcrossSources,
   isSourceVisible,
@@ -16,8 +17,10 @@ import {
   selectHrSamplesForWindow,
   selectStepIntervalsForEnergySource,
 } from "./source-priority";
+import { adjustDaySteps, loadPostMidnightStepShifts } from "./step-window";
 import {
   dailyEnergy,
+  dailySleep,
   dailyStrain,
   dailyWorkout,
   heartRateSample,
@@ -246,6 +249,8 @@ export function strainData(db: AuthDatabase, userId: string) {
           primaryWorkoutSource: nutritionPreference.primaryWorkoutSource,
           primaryRecoverySource: nutritionPreference.primaryRecoverySource,
           sourceSettings: nutritionPreference.sourceSettings,
+          stepDayMode: nutritionPreference.stepDayMode,
+          timezone: nutritionPreference.timezone,
         })
         .from(nutritionPreference)
         .where(eq(nutritionPreference.userId, userId))
@@ -463,7 +468,28 @@ export function strainData(db: AuthDatabase, userId: string) {
     const selectedEnergy = sourceSettings.steps
       ? pickSourceRow(energyRows, sourceSettings.steps, DEFAULT_ENERGY_PRIORITY, (row) => row.steps != null)
       : pickDailyEnergyRow(energyRows, navPrefRows[0]?.primaryRecoverySource);
-    const totalSteps = selectedEnergy?.steps ?? null;
+    let totalSteps = selectedEnergy?.steps ?? null;
+    if (navPrefRows[0]?.stepDayMode === "sleep" && selectedEnergy?.steps != null) {
+      const nextDay = addDays(day, 1);
+      const sleepRowsForWindow = await db
+        .select({ day: dailySleep.day, source: dailySleep.source, sleepStart: dailySleep.sleepStart })
+        .from(dailySleep)
+        .where(and(eq(dailySleep.userId, userId), inArray(dailySleep.day, [day, nextDay])));
+      const sleepPref = metricPreference(sourceSettings, "sleep", navPrefRows[0]?.primaryRecoverySource);
+      const sleepStartByDay = new Map<string, Date | null>();
+      for (const d of [day, nextDay]) {
+        const picked = pickSourceRow(
+          sleepRowsForWindow.filter((r) => r.day === d),
+          sleepPref,
+          DEFAULT_RECOVERY_PRIORITY,
+          () => true,
+        );
+        sleepStartByDay.set(d, picked?.sleepStart ?? null);
+      }
+      const tz = navPrefRows[0]?.timezone ?? "Europe/London";
+      const shifts = await loadPostMidnightStepShifts(db, userId, [day, nextDay], tz, sleepStartByDay);
+      totalSteps = adjustDaySteps(selectedEnergy.steps, day, selectedEnergy.source, shifts);
+    }
     const filteredStepRows = selectStepIntervalsForEnergySource(stepRows.filter((r) => isSourceVisible(sourceSettings.steps, r.source)), selectedEnergy?.source);
     const verifiedWorkoutSteps = overlapStepsForWindows(filteredStepRows, workoutWindows);
     const walking = computeWalkingContribution(

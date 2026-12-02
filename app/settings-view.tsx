@@ -132,6 +132,7 @@ export function SettingsView({
   const [primaryRecoverySource, setPrimaryRecoverySource] = useState(settings.primaryRecoverySource ?? "auto");
   const [primaryWorkoutSource, setPrimaryWorkoutSource] = useState(settings.primaryWorkoutSource ?? "auto");
   const [autoSyncEnabled, setAutoSyncEnabled] = useState(settings.autoSyncEnabled !== false);
+  const [stepDayMode, setStepDayMode] = useState<"calendar" | "sleep">(settings.stepDayMode === "sleep" ? "sleep" : "calendar");
   const [owInvite, setOwInvite] = useState<{ code: string; expiresAt: string | null; apiUrl: string | null } | null>(null);
 
   const [walkingEnabled, setWalkingEnabled] = useState(strainSettings?.walkingEnabled ?? true);
@@ -161,6 +162,7 @@ export function SettingsView({
     setPrimaryRecoverySource(settings.primaryRecoverySource ?? "auto");
     setPrimaryWorkoutSource(settings.primaryWorkoutSource ?? "auto");
     setAutoSyncEnabled(settings.autoSyncEnabled !== false);
+    setStepDayMode(settings.stepDayMode === "sleep" ? "sleep" : "calendar");
     setTargetCalories(String(settings.targetToday));
     setSleepGoalHours(String((settings.sleepGoalMinutes ?? 480) / 60));
   }, [
@@ -173,6 +175,7 @@ export function SettingsView({
     settings.primaryRecoverySource,
     settings.primaryWorkoutSource,
     settings.autoSyncEnabled,
+    settings.stepDayMode,
     settings.targetToday,
   ]);
 
@@ -223,6 +226,7 @@ export function SettingsView({
           primaryRecoverySource,
           primaryWorkoutSource,
           autoSyncEnabled,
+          stepDayMode,
         },
       },
       nextBulk ? "Bulk mode enabled (green = at/over target, red = under)." : "Cut / Deficit mode enabled (green = under target, red = over).",
@@ -255,6 +259,7 @@ export function SettingsView({
           primaryRecoverySource,
           primaryWorkoutSource,
           autoSyncEnabled,
+          stepDayMode,
         },
       },
       "Preferences updated.",
@@ -569,7 +574,19 @@ export function SettingsView({
                 <option value="strava">Strava</option>
               </select>
             </label>
+            <label>
+              Step counting window
+              <select value={stepDayMode} onChange={(e) => setStepDayMode(e.target.value as "calendar" | "sleep")}>
+                <option value="calendar">Day-to-day (midnight reset)</option>
+                <option value="sleep">Sleep-to-sleep (4:00 AM fallback if no sleep)</option>
+              </select>
+            </label>
           </div>
+          {stepDayMode === "sleep" && (
+            <p className="search-hint" style={{ margin: 0 }}>
+              Steps walked after midnight before you fall asleep (or up to 4:00 AM if no sleep is recorded) count toward the previous day.
+            </p>
+          )}
           <label className="check-row">
             <input
               type="checkbox"

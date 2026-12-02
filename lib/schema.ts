@@ -97,6 +97,7 @@ export const nutritionPreference = pgTable("nutrition_preference", {
   sourceSettings: jsonb("source_settings").$type<SourceSettings>().notNull().default({}),
   primaryWorkoutSource: text("primary_workout_source").notNull().default("auto"),
   autoSyncEnabled: boolean("auto_sync_enabled").notNull().default(true),
+  stepDayMode: text("step_day_mode").notNull().default("calendar"),
 });
 
 export const calorieTarget = pgTable("calorie_target", {

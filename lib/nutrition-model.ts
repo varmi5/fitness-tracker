@@ -20,12 +20,14 @@ export const ENERGY_SOURCES = [
   "manual",
 ] as const;
 export const TRACKING_MODES = ["manual", "fitbit"] as const;
+export const STEP_DAY_MODES = ["calendar", "sleep"] as const;
 
 export type MealCategory = (typeof CATEGORIES)[number];
 export type FoodUnit = (typeof UNITS)[number];
 export type EstimationMethod = (typeof ESTIMATION_METHODS)[number];
 export type EnergySource = (typeof ENERGY_SOURCES)[number];
 export type TrackingMode = (typeof TRACKING_MODES)[number];
+export type StepDayMode = (typeof STEP_DAY_MODES)[number];
 
 export const DEFAULT_CALORIE_TARGET = 1900;
 export const DEFAULT_TIMEZONE = "Europe/London";
@@ -437,6 +439,7 @@ export const preferencesInput = z.object({
   primaryWorkoutSource: z.string().trim().min(1).max(40).optional(),
   sourceSettings: sourceSettingsInput.optional(),
   autoSyncEnabled: z.boolean().optional(),
+  stepDayMode: z.enum(STEP_DAY_MODES).optional(),
 });
 
 export function isCalorieGoalMet(

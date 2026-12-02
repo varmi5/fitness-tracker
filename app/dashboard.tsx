@@ -1100,7 +1100,9 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.message ?? "Could not save.");
 
-      const sourceRulesChanged = action.action === "preferences" && Boolean((action.data as { sourceSettings?: object })?.sourceSettings);
+      const prefData = action.action === "preferences" ? (action.data as { sourceSettings?: object; stepDayMode?: string }) : undefined;
+      const stepWindowChanged = Boolean(prefData?.stepDayMode && prefData.stepDayMode !== settings.stepDayMode);
+      const sourceRulesChanged = Boolean(prefData?.sourceSettings) || stepWindowChanged;
       if (action.action === "delete" || action.action === "import-myfitnesspal" || action.action === "sync-garmin-personal" || sourceRulesChanged) {
         invalidateDayCache(undefined, true);
         await clearBrowserCache();

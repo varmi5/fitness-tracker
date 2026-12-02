@@ -1,5 +1,6 @@
 import { metricPreference, type SourcePreference, type SourceSettings } from "./data-source-settings";
 import { saveSleepSession } from "./sleep-session-data";
+import { adjustDaySteps, loadPostMidnightStepShifts } from "./step-window";
 import { createHash, randomUUID } from "node:crypto";
 import { and, asc, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import type { z } from "zod";
@@ -35,6 +36,7 @@ import {
   type NutrientSummary,
   type RecoveryRecord,
   type SleepRecord,
+  type StepDayMode,
   type TrackingMode,
   type WorkoutRecord,
 } from "./nutrition-model";
@@ -292,6 +294,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
     const primaryWorkoutSource = pref?.primaryWorkoutSource ?? "auto";
     const sourceSettings = pref?.sourceSettings ?? {};
     const autoSyncEnabled = pref?.autoSyncEnabled ?? true;
+    const stepDayMode: StepDayMode = pref?.stepDayMode === "sleep" ? "sleep" : "calendar";
     const needsOnboarding = !onboardingCompletedAt && !hasGoogleConnected && !hasOpenWearablesConnected && targets.length === 0;
     return {
       timezone: pref?.timezone ?? DEFAULT_TIMEZONE,
@@ -306,6 +309,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
       primaryWorkoutSource,
       sourceSettings,
       autoSyncEnabled,
+      stepDayMode,
       sleepGoals: sleepGoals.map(g => ({ effectiveFrom: g.effectiveFrom, goalMinutes: g.goalMinutes })),
       sleepGoalMinutes: sleepGoals.find(g => g.effectiveFrom <= localDay(new Date(), pref?.timezone ?? DEFAULT_TIMEZONE))?.goalMinutes ?? 480,
       targets: targets.map((t) => ({ id: t.id, effectiveFrom: t.effectiveFrom, calories: t.calories, proteinG: t.proteinG, carbsG: t.carbsG, fatG: t.fatG, fibreG: t.fibreG })),
@@ -445,6 +449,33 @@ export function nutritionData(db: AuthDatabase, userId: string) {
     return rows.filter((r) => keepKeys.has(`${r.source}:${r.sessionId}`));
   }
 
+  async function applyStepWindowAdjustments(
+    days: string[],
+    energyByDay: Map<string, Partial<Record<EnergySource, EnergyRecord>>>,
+    sleepByDay: Map<string, Partial<Record<EnergySource, SleepRecord>>>,
+    prefs: Awaited<ReturnType<typeof getPrefs>>,
+  ) {
+    if (prefs.stepDayMode !== "sleep" || days.length === 0) return;
+    const sleepPref = metricPreference(prefs.sourceSettings, "sleep", prefs.primaryRecoverySource);
+    const nextDay = addDays(days[days.length - 1]!, 1);
+    const shiftDays = [...days, nextDay];
+    const sleepStartByDay = new Map<string, string | null>();
+    for (const d of shiftDays) {
+      const picked = pickSleep(sleepByDay.get(d) ?? {}, prefs.trackingMode, sleepPref);
+      sleepStartByDay.set(d, picked?.sleepStart ?? null);
+    }
+    const shifts = await loadPostMidnightStepShifts(db, userId, shiftDays, prefs.timezone, sleepStartByDay);
+    if (shifts.size === 0) return;
+    for (const d of days) {
+      const sources = energyByDay.get(d);
+      if (!sources) continue;
+      for (const [src, rec] of Object.entries(sources)) {
+        if (!rec || rec.steps == null) continue;
+        rec.steps = adjustDaySteps(rec.steps, d, src, shifts);
+      }
+    }
+  }
+
   async function resolveSleepGatedActiveDay(
     calendarToday: string,
     prefs: Awaited<ReturnType<typeof getPrefs>>,
@@ -504,7 +535,12 @@ export function nutritionData(db: AuthDatabase, userId: string) {
       db.select().from(dailyEnergy)
         .where(and(eq(dailyEnergy.userId, userId), eq(dailyEnergy.day, day))),
       db.select().from(dailySleep)
-        .where(and(eq(dailySleep.userId, userId), eq(dailySleep.day, day))),
+        .where(
+          and(
+            eq(dailySleep.userId, userId),
+            prefs.stepDayMode === "sleep" ? inArray(dailySleep.day, [day, addDays(day, 1)]) : eq(dailySleep.day, day),
+          ),
+        ),
     ]);
     const [recoveryRows, workoutRows] = await Promise.all([
       db.select().from(dailyRecovery)
@@ -533,11 +569,15 @@ export function nutritionData(db: AuthDatabase, userId: string) {
       if (prefs.trackingMode !== "fitbit" && row.source === "google") continue;
       energySources[row.source as EnergySource] = mapEnergyRow(row);
     }
-    const energy = pickEnergy(energySources, prefs.preferredEnergySource, prefs.hasGoogleConnected, prefs.trackingMode, prefs.primaryRecoverySource, prefs.sourceSettings);
-    const sleepSources: Partial<Record<EnergySource, SleepRecord>> = {};
+    const sleepByDay = new Map<string, Partial<Record<EnergySource, SleepRecord>>>();
     for (const row of sleepRows) {
-      sleepSources[row.source as EnergySource] = mapSleepRow(row);
+      const entry = sleepByDay.get(row.day) ?? {};
+      entry[row.source as EnergySource] = mapSleepRow(row);
+      sleepByDay.set(row.day, entry);
     }
+    await applyStepWindowAdjustments([day], new Map([[day, energySources]]), sleepByDay, prefs);
+    const energy = pickEnergy(energySources, prefs.preferredEnergySource, prefs.hasGoogleConnected, prefs.trackingMode, prefs.primaryRecoverySource, prefs.sourceSettings);
+    const sleepSources = sleepByDay.get(day) ?? {};
     const sleep = pickSleep(sleepSources, prefs.trackingMode, metricPreference(prefs.sourceSettings, "sleep", prefs.primaryRecoverySource));
 
     const recoverySources: Partial<Record<EnergySource, RecoveryRecord>> = {};
@@ -618,7 +658,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
     ]);
     const [sleepRows, recoveryRows, workoutRows] = await Promise.all([
       db.select().from(dailySleep)
-        .where(and(eq(dailySleep.userId, userId), gte(dailySleep.day, from), lte(dailySleep.day, to))),
+        .where(and(eq(dailySleep.userId, userId), gte(dailySleep.day, from), lte(dailySleep.day, prefs.stepDayMode === "sleep" ? addDays(to, 1) : to))),
       db.select().from(dailyRecovery)
         .where(and(eq(dailyRecovery.userId, userId), gte(dailyRecovery.day, from), lte(dailyRecovery.day, to))),
       db.select().from(dailyWorkout)
@@ -664,6 +704,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
     }
 
     const calendarDays = dayRange(from, to);
+    await applyStepWindowAdjustments(calendarDays, energyByDay, sleepByDay, prefs);
     const days = calendarDays.map((day) => {
       const dayMeals = mealsByDay.get(day) ?? [];
       const totals = summarizeItems(dayMeals.flatMap((m) => m.items));
@@ -1042,6 +1083,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
       primaryWorkoutSource: prefs.primaryWorkoutSource,
       sourceSettings: prefs.sourceSettings,
       autoSyncEnabled: prefs.autoSyncEnabled,
+      stepDayMode: prefs.stepDayMode,
       targetToday: resolveTargetForDay(prefs.targets, today),
       macroTargets: resolveMacroTargets(prefs.targets, today),
       targets: prefs.targets,
@@ -1076,6 +1118,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
     const primaryWorkoutSource = input.primaryWorkoutSource ?? existing.primaryWorkoutSource;
     const sourceSettings = input.sourceSettings ?? existing.sourceSettings;
     const autoSyncEnabled = input.autoSyncEnabled ?? existing.autoSyncEnabled;
+    const stepDayMode = input.stepDayMode ?? existing.stepDayMode;
     const onboardingCompletedAt =
       input.onboardingCompleted === true
         ? new Date()
@@ -1098,6 +1141,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
       primaryWorkoutSource,
       sourceSettings,
       autoSyncEnabled,
+      stepDayMode,
     }).onConflictDoUpdate({
       target: nutritionPreference.userId,
       set: {
@@ -1112,9 +1156,15 @@ export function nutritionData(db: AuthDatabase, userId: string) {
         primaryWorkoutSource,
         ...(input.sourceSettings !== undefined ? { sourceSettings } : {}),
         autoSyncEnabled,
+        stepDayMode,
       },
     });
-    if (JSON.stringify(sourceSettings) !== JSON.stringify(existing.sourceSettings) || primaryRecoverySource !== existing.primaryRecoverySource || primaryWorkoutSource !== existing.primaryWorkoutSource) {
+    if (
+      JSON.stringify(sourceSettings) !== JSON.stringify(existing.sourceSettings) ||
+      primaryRecoverySource !== existing.primaryRecoverySource ||
+      primaryWorkoutSource !== existing.primaryWorkoutSource ||
+      stepDayMode !== existing.stepDayMode
+    ) {
       await tx.delete(dailyStrain).where(eq(dailyStrain.userId, userId));
     }
     if (input.sleepGoalMinutes !== undefined) {
@@ -1356,6 +1406,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
           trackingMode: resolvedTracking.trackingMode,
           preferredEnergySource: resolvedTracking.preferredEnergySource,
           bulkMode: Boolean(rawPref.bulkMode),
+          stepDayMode: rawPref.stepDayMode === "sleep" ? "sleep" : "calendar",
         }
       : {
           timezone: DEFAULT_TIMEZONE,
@@ -1364,6 +1415,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
           googleTwoWaySync: false,
           sleepRolloverEnabled: true,
           bulkMode: false,
+          stepDayMode: "calendar" as StepDayMode,
         };
     return {
       preferences: normalizedPreferences,
@@ -1560,7 +1612,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
       db.select().from(dailyEnergy)
         .where(and(eq(dailyEnergy.userId, userId), gte(dailyEnergy.day, from), lte(dailyEnergy.day, calendarToday))),
       db.select().from(dailySleep)
-        .where(and(eq(dailySleep.userId, userId), gte(dailySleep.day, from), lte(dailySleep.day, calendarToday))),
+        .where(and(eq(dailySleep.userId, userId), gte(dailySleep.day, from), lte(dailySleep.day, prefs.stepDayMode === "sleep" ? addDays(calendarToday, 1) : calendarToday))),
     ]);
     const [recoveryRows, workoutRows] = await Promise.all([
       db.select().from(dailyRecovery)
@@ -1617,6 +1669,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
     const showSleep = prefs.trackingMode === "fitbit";
 
     const calendarDays = dayRange(from, calendarToday);
+    await applyStepWindowAdjustments(calendarDays, energyByDay, sleepByDay, prefs);
     const days = calendarDays.map((day) => {
       const dayMeals = mealsByDay.get(day) ?? [];
       const totals = summarizeItems(dayMeals.flatMap((m) => m.items));
@@ -1717,6 +1770,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
       primaryWorkoutSource: prefs.primaryWorkoutSource,
       sourceSettings: prefs.sourceSettings,
       autoSyncEnabled: prefs.autoSyncEnabled,
+      stepDayMode: prefs.stepDayMode,
       targetToday: resolveTargetForDay(prefs.targets, calendarToday),
       macroTargets: resolveMacroTargets(prefs.targets, calendarToday),
       targets: prefs.targets,
@@ -1781,7 +1835,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
         'items', (SELECT count(*)::int FROM meal_item WHERE user_id = ${userId}),
         'savedFoods', (SELECT json_build_object('n', count(*)::int, 'm', max(updated_at)::text) FROM saved_food WHERE user_id = ${userId}),
         'targets', (SELECT json_build_object('n', count(*)::int, 'cal', coalesce(sum(calories), 0)::text, 'pro', coalesce(sum(protein_g), 0)::text, 'fib', coalesce(sum(fibre_g), 0)::text, 'm', max(created_at)::text) FROM calorie_target WHERE user_id = ${userId}),
-        'prefs', (SELECT json_build_object('tz', timezone, 'tm', tracking_mode, 'src', preferred_energy_source, 'g', google_two_way_sync, 'sr', sleep_rollover_enabled, 'bm', bulk_mode) FROM nutrition_preference WHERE user_id = ${userId} LIMIT 1),
+        'prefs', (SELECT json_build_object('tz', timezone, 'tm', tracking_mode, 'src', preferred_energy_source, 'g', google_two_way_sync, 'sr', sleep_rollover_enabled, 'bm', bulk_mode, 'sdm', step_day_mode) FROM nutrition_preference WHERE user_id = ${userId} LIMIT 1),
         'energy', (SELECT json_build_object('n', count(*)::int, 'm', max(synced_at)::text) FROM daily_energy WHERE user_id = ${userId}),
         'sleep', (SELECT json_build_object('n', count(*)::int, 'd', max(day)::text, 'm', max(synced_at)::text) FROM daily_sleep WHERE user_id = ${userId}),
         'recovery', (SELECT json_build_object('n', count(*)::int, 'd', max(day)::text, 'm', max(synced_at)::text) FROM daily_recovery WHERE user_id = ${userId}),

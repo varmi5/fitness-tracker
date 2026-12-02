@@ -556,6 +556,7 @@ export function HomeView({
               <strong style={{ fontSize: ".92rem" }}>Daily Steps</strong>
               <div style={{ fontSize: ".76rem", color: "var(--muted)", marginTop: ".1rem", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                 <span className="num">{daily.energy.steps.toLocaleString("en-GB")}</span> steps
+                {settings.stepDayMode === "sleep" ? " · Sleep-to-sleep" : ""}
                 {daily.energy.totalKcal != null ? ` · ${fmtKcal(daily.energy.totalKcal)} kcal burn` : ""}
               </div>
             </div>

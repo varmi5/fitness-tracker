@@ -2,7 +2,8 @@ import { metricPreference } from "./data-source-settings";
 import { dedupeHevyWorkouts, findMatchingGoogleWorkout } from "./hevy";
 import { and, asc, desc, eq, gte, lte } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-import { addDays, isCalorieGoalMet } from "./nutrition-model";
+import { addDays, dayRange, isCalorieGoalMet } from "./nutrition-model";
+import { adjustDaySteps, loadPostMidnightStepShifts } from "./step-window";
 import {
   computeBehaviorImpacts,
   computeBiologicalAge,
@@ -200,6 +201,24 @@ export async function getPulseInsightsForUser(
     if (chosen) energyByDay.set(d, chosen);
   }
 
+  let adjustedStepsByDay: Map<string, number | null> | null = null;
+  if (nutritionPrefRows[0]?.stepDayMode === "sleep" && energyByDay.size > 0) {
+    const nextDay = addDays(day, 1);
+    const nextSleepRows = await db
+      .select()
+      .from(schema.dailySleep)
+      .where(and(eq(schema.dailySleep.userId, userId), eq(schema.dailySleep.day, nextDay)));
+    const nextSleepPicked = pickSourceRow(nextSleepRows, sleepPreference, DEFAULT_RECOVERY_PRIORITY, () => true);
+    const sleepStartByDay = new Map<string, Date | null | undefined>();
+    for (const [d, s] of sleepByDay.entries()) sleepStartByDay.set(d, s.sleepStart ?? null);
+    sleepStartByDay.set(nextDay, nextSleepPicked?.sleepStart ?? null);
+    const shifts = await loadPostMidnightStepShifts(db, userId, dayRange(from180, nextDay), timezone, sleepStartByDay);
+    adjustedStepsByDay = new Map<string, number | null>();
+    for (const [d, e] of energyByDay.entries()) {
+      adjustedStepsByDay.set(d, adjustDaySteps(e.steps, d, e.source, shifts));
+    }
+  }
+
   const strainByDay = new Map<string, (typeof strainRows)[number]>();
   for (const st of strainRows) strainByDay.set(st.day, st);
 
@@ -382,7 +401,7 @@ export async function getPulseInsightsForUser(
         zone13Min: w?.cardioMin ?? (e?.activeZoneMinutes != null ? e.activeZoneMinutes : null),
         zone45Min: w?.vigorousMin ?? null,
         strengthMin: hasAnyWorkoutHistory ? (w?.strengthMin ?? 0) : null,
-        steps: e?.steps ?? null,
+        steps: adjustedStepsByDay ? (adjustedStepsByDay.get(d) ?? null) : (e?.steps ?? null),
         vo2max: r?.vo2Max ?? null,
         restingHr: r?.restingHrBpm ?? null,
         weightKg: e?.weightKg ?? null,
@@ -437,6 +456,7 @@ export async function getPulseInsightsForUser(
     const w = workoutsByDay.get(d);
     const e = energyByDay.get(d);
     const s = sleepByDay.get(d);
+    const daySteps = adjustedStepsByDay ? (adjustedStepsByDay.get(d) ?? null) : (e?.steps ?? null);
 
     return {
       day: d,
@@ -445,7 +465,7 @@ export async function getPulseInsightsForUser(
       calorieTargetMet: nut && nut.knownCalories && completeNutritionDays.has(d) ? isCalorieGoalMet(nut.calories, kcalTgt, bulkMode) === true : null,
       strengthWorkout: w ? w.strengthMin > 0 : null,
       cardioWorkout: w ? w.cardioMin > 0 || w.vigorousMin > 0 : null,
-      tenKSteps: e?.steps != null ? e.steps >= 10000 : null,
+      tenKSteps: daySteps != null ? daySteps >= 10000 : null,
       goodSleep: s && s.minutesAsleep > 0 ? s.minutesAsleep >= goalForDay(d) * 60 : null,
     };
   });
