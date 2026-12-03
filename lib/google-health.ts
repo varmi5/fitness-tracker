@@ -13,6 +13,7 @@ import {
   localDay,
   recoveryInput,
   resolveLocalDateTime,
+  resolveLocalDayStart,
   sleepInput,
   workoutInput,
   type EnergySource,
@@ -53,26 +54,10 @@ const tokens = z.object({
 });
 type Tokens = z.infer<typeof tokens>;
 
-function localDayStart(day: string, timezone: string): number {
-  const midnight = resolveLocalDateTime(day, "00:00", timezone).getTime();
-  const dayAt = (time: number) => localDay(new Date(time), timezone);
-  if (dayAt(midnight) >= day && dayAt(midnight - 1) < day) return midnight;
-
-  // Some timezones skip or repeat midnight on a clock change.
-  let before = midnight - 2 * 86_400_000;
-  let after = midnight + 2 * 86_400_000;
-  while (after - before > 1) {
-    const middle = Math.floor((before + after) / 2);
-    if (dayAt(middle) < day) before = middle;
-    else after = middle;
-  }
-  return after;
-}
-
 function localDayRange(from: string, endExclusive: string, timezone: string): [string, string] {
   return [
-    new Date(localDayStart(from, timezone)).toISOString(),
-    new Date(localDayStart(endExclusive, timezone)).toISOString(),
+    resolveLocalDayStart(from, timezone).toISOString(),
+    resolveLocalDayStart(endExclusive, timezone).toISOString(),
   ];
 }
 
@@ -1558,7 +1543,7 @@ async function runSyncGoogle(db: AuthDatabase, userId: string, from: string, to:
     const grant = await freshGoogleGrant(db, linked);
 
     const readings = new Map<string, Partial<Record<Field, number>>>();
-    const tz = (await nutritionData(db, userId).settings()).timezone;
+    const { timezone: tz, stepDayMode } = await nutritionData(db, userId).settings();
     const today = localDay(new Date(), tz);
     const through = to < today ? to : today;
     const canMeasurements = grant.scopes.includes(measurementsScope);
@@ -1718,6 +1703,10 @@ async function runSyncGoogle(db: AuthDatabase, userId: string, from: string, to:
         throw new NutritionError("The Google connection changed. Retry the sync.", 409);
       }
       if (current.status === GOOGLE_RECONNECT_REQUIRED) throw new GoogleReconnectRequired();
+      // Today's pre-sleep steps can change the previous day's cached strain.
+      const strainFrom = stepDayMode === "sleep" ? addDays(from, -1) : from;
+      await tx.delete(dailyStrain)
+        .where(and(eq(dailyStrain.userId, userId), gte(dailyStrain.day, strainFrom), lte(dailyStrain.day, through)));
       await tx
         .delete(dailyEnergy)
         .where(and(eq(dailyEnergy.userId, userId), eq(dailyEnergy.source, "google"), gte(dailyEnergy.day, from), lte(dailyEnergy.day, through)));

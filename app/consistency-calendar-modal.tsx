@@ -15,6 +15,7 @@ interface ConsistencyCalendarModalProps {
   open: boolean;
   today: string;
   settings: NutritionSettings;
+  recentHistory: NutritionHistory;
   stepsThreshold?: number;
   onClose: () => void;
   onJumpToDay: (day: string) => void;
@@ -47,6 +48,7 @@ export function ConsistencyCalendarModal({
   open,
   today,
   settings,
+  recentHistory,
   stepsThreshold = 10500,
   onClose,
   onJumpToDay,
@@ -56,46 +58,45 @@ export function ConsistencyCalendarModal({
   const [selectedDay, setSelectedDay] = useState(today);
   const [nutritionByDay, setNutritionByDay] = useState<Record<string, HistoryDay>>({});
   const [strainByDay, setStrainByDay] = useState<Record<string, DailyStrainView>>({});
-  const [loading, setLoading] = useState(false);
+  const [loadedMonth, setLoadedMonth] = useState<string>();
   const [incomplete, setIncomplete] = useState(false);
 
   const bounds = useMemo(() => monthBounds(month), [month]);
+  const through = bounds.to < today ? bounds.to : today;
 
   useEffect(() => {
     if (!open) return;
-    let active = true;
-    setLoading(true);
+    const request = new AbortController();
+    const options = { cache: "no-store" as const, signal: request.signal };
     Promise.all([
-      fetch(`/api/nutrition?from=${bounds.from}&to=${bounds.to}`, { cache: "no-store" }).then((r) =>
+      fetch(`/api/nutrition?from=${bounds.from}&to=${through}`, options).then((r) =>
         r.ok ? (r.json() as Promise<NutritionHistory>) : null,
       ),
-      fetch(`/api/strain?from=${bounds.from}&to=${bounds.to}`, { cache: "no-store" }).then((r) =>
+      fetch(`/api/strain?from=${bounds.from}&to=${through}`, options).then((r) =>
         r.ok ? (r.json() as Promise<{ days?: DailyStrainView[] }>) : null,
       ),
     ])
       .then(([nut, str]) => {
-        if (!active) return;
+        if (request.signal.aborted) return;
         const nMap: Record<string, HistoryDay> = {};
         for (const d of nut?.days ?? []) nMap[d.day] = d;
         const sMap: Record<string, DailyStrainView> = {};
         for (const d of str?.days ?? []) sMap[d.day] = d;
-        setNutritionByDay(nMap);
-        setStrainByDay(sMap);
+        if (nut) setNutritionByDay(nMap);
+        if (str) setStrainByDay(sMap);
         setIncomplete(!nut || !str);
       })
       .catch(() => {
-        if (!active) return;
-        setNutritionByDay({});
-        setStrainByDay({});
+        if (request.signal.aborted) return;
         setIncomplete(true);
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (!request.signal.aborted) setLoadedMonth(month);
       });
-    return () => {
-      active = false;
-    };
-  }, [open, bounds.from, bounds.to]);
+    return () => request.abort();
+  }, [open, month, bounds.from, through, recentHistory]);
+
+  const loading = loadedMonth !== month;
 
   if (!open) return null;
 

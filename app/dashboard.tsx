@@ -379,13 +379,19 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
     const isStale = (iso?: string | null, minAgeMs = FRESHNESS_MS) => {
       if (!iso) return true;
       const t = Date.parse(iso);
-      return Number.isNaN(t) || Date.now() - t >= minAgeMs;
+      return Number.isNaN(t) || localDay(new Date(t), tzRef.current) !== todayRef.current || Date.now() - t >= minAgeMs;
     };
 
     const runSilentSync = async (isAppOpen = false) => {
       if (!active || running || document.visibilityState !== "visible") return;
       const now = Date.now();
-      const dayChanged = todayRef.current !== lastRolloverSyncDayRef.current;
+      const calendarDay = localDay(new Date(now), tzRef.current);
+      if (calendarDay !== todayRef.current) {
+        todayRef.current = calendarDay;
+        setToday(calendarDay);
+        return;
+      }
+      const dayChanged = calendarDay !== lastRolloverSyncDayRef.current;
       const minGap = isAppOpen || dayChanged ? 0 : FRESHNESS_MS;
       if (!isAppOpen && !dayChanged && now - lastAutoSyncRef.current < minGap) return;
 
@@ -403,7 +409,7 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
 
       running = true;
       lastAutoSyncRef.current = now;
-      if (dayChanged) lastRolloverSyncDayRef.current = todayRef.current;
+      if (dayChanged) lastRolloverSyncDayRef.current = calendarDay;
 
       // Only show progress ticker on initial backfill so steady-state freshness stays quiet
       const showInitialProgress = isInitialGoogleSync;
@@ -420,12 +426,12 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
       try {
         const jobs: Promise<boolean>[] = [];
         if (shouldSyncGoogle) {
-          const hotFrom = addDays(todayRef.current, isInitialGoogleSync ? -13 : -2);
+          const hotFrom = addDays(calendarDay, isInitialGoogleSync ? -13 : -2);
           jobs.push(
             fetch("/api/integrations/google/sync", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ from: hotFrom, to: todayRef.current }),
+              body: JSON.stringify({ from: hotFrom, to: calendarDay }),
               cache: "no-store",
             })
               .then(async (res) => {
@@ -438,12 +444,12 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
           );
         }
         if (shouldSyncOw) {
-          const owFrom = addDays(todayRef.current, isInitialOwSync ? -13 : -2);
+          const owFrom = addDays(calendarDay, isInitialOwSync ? -13 : -2);
           jobs.push(
             fetch("/api/integrations/open-wearables/sync", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ from: owFrom, to: todayRef.current }),
+              body: JSON.stringify({ from: owFrom, to: calendarDay }),
               cache: "no-store",
             })
               .then(async (res) => (res.ok ? res.json() : null))
@@ -1232,11 +1238,12 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
       setGoogleSyncPct((p) => (p == null ? null : Math.min(72, p + Math.max(1, Math.round((72 - p) * 0.14)))));
     }, 250);
     try {
-      const from = addDays(today, 1 - days);
+      const syncDay = localDay(new Date(), tzRef.current);
+      const from = addDays(syncDay, 1 - days);
       const res = await fetch("/api/integrations/google/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ from, to: today }),
+        body: JSON.stringify({ from, to: syncDay }),
       });
       window.clearInterval(ticker);
       const payload = await res.json();
@@ -1246,7 +1253,7 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
       await fetch("/api/strain", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "recompute", day: today }),
+        body: JSON.stringify({ action: "recompute", day: syncDay }),
       }).catch(() => null);
       setGoogleSyncPct(88);
       await refreshIncomingData();
@@ -1343,11 +1350,12 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
     setBusy(true);
     setToast(null);
     try {
-      const from = addDays(today, 1 - days);
+      const syncDay = localDay(new Date(), tzRef.current);
+      const from = addDays(syncDay, 1 - days);
       const res = await fetch("/api/integrations/open-wearables/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ from, to: today }),
+        body: JSON.stringify({ from, to: syncDay }),
       });
       const payload = await res.json();
       if (!res.ok) throw new Error(payload.message ?? "Open Wearables sync failed.");
@@ -1770,6 +1778,7 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
           open={calendarOpen}
           today={today}
           settings={settings}
+          recentHistory={history30}
           stepsThreshold={strainSettings?.walkingStepThreshold ?? 10500}
           onClose={() => setCalendarOpen(false)}
           onJumpToDay={(day) => {

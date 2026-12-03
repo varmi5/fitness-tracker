@@ -72,7 +72,7 @@ export async function loadPostMidnightStepShifts(
     FROM windows w
     INNER JOIN step_interval s
       ON s.user_id = ${userId}
-     AND s.day = w.day
+     AND s.day BETWEEN w.day - 1 AND w.day
      AND s.start_time < w.win_end
      AND s.end_time > w.win_start
     WHERE s.steps > 0

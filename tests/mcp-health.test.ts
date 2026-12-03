@@ -32,6 +32,7 @@ import { GET as getOpenAiChallenge } from "../app/.well-known/openai-apps-challe
 import { allowedMcpCallback } from "../lib/mcp-config";
 import { fitnessMcp } from "../lib/mcp-tools";
 import { nutritionData } from "../lib/nutrition-data";
+import { strainData } from "../lib/strain-data";
 import { trackerData } from "../lib/tracker-data";
 import * as schema from "../lib/schema";
 
@@ -1113,7 +1114,11 @@ test("Stage 2: syncGoogle paginates HR samples, backfills workout avgHrBpm, reco
   const originalFetch = globalThis.fetch;
   const userId = "HR-SYNC-1";
   await db.insert(schema.user).values({ id: userId, name: userId, email: "hr@example.test", createdAt: new Date(), updatedAt: new Date() });
-  await nutritionData(db, userId).setPreferences({ timezone: "Europe/London", trackingMode: "fitbit", preferredEnergySource: "google" });
+  const nutrition = nutritionData(db, userId);
+  await nutrition.setPreferences({ timezone: "Europe/London", trackingMode: "fitbit", preferredEnergySource: "google", stepDayMode: "sleep" });
+  await nutrition.saveEnergy({ day: "2026-11-22", source: "google", steps: 9820, complete: true });
+  const strain = strainData(db, userId);
+  assert.equal((await strain.computeDay("2026-11-22")).totalSteps, 9820);
   await db.insert(schema.healthIntegration).values({
     userId,
     provider: "google",
@@ -1162,6 +1167,7 @@ test("Stage 2: syncGoogle paginates HR samples, backfills workout avgHrBpm, reco
         JSON.stringify({
           dataPoints: [
             { steps: { count: 250, interval: { startTime: "2026-11-23T13:50:00Z", endTime: "2026-11-23T14:05:00Z" } } },
+            { steps: { count: 700, interval: { startTime: "2026-11-23T00:05:00Z", endTime: "2026-11-23T00:15:00Z" } } },
           ],
         }),
         { status: 200 },
@@ -1196,7 +1202,9 @@ test("Stage 2: syncGoogle paginates HR samples, backfills workout avgHrBpm, reco
   try {
     const res = await syncGoogle(db, userId, "2026-11-23", "2026-11-23");
     assert.equal(res.syncedHeartRateSamples, 2);
-    assert.equal(res.syncedStepIntervals, 1);
+    assert.equal(res.syncedStepIntervals, 2);
+    assert.equal((await nutrition.daily("2026-11-22")).energy?.steps, 10520);
+    assert.equal((await strain.history("2026-11-22", "2026-11-22"))[0].totalSteps, 10520);
     assert.equal(res.diagnostics["heart-rate"].status, "ok");
     assert.equal(res.diagnostics["heart-rate"].count, 2);
     assert.equal(res.diagnostics["recovery:body-fat"].status, "error");
@@ -1210,7 +1218,7 @@ test("Stage 2: syncGoogle paginates HR samples, backfills workout avgHrBpm, reco
     assert.equal(hrRows.length, 2);
 
     const stepRows = await db.select().from(schema.stepInterval).where(eq(schema.stepInterval.userId, userId));
-    assert.equal(stepRows.length, 1);
+    assert.equal(stepRows.length, 2);
 
     await disconnectGoogle(db, userId);
     assert.equal((await db.select().from(schema.heartRateSample).where(eq(schema.heartRateSample.userId, userId))).length, 0);

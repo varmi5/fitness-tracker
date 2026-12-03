@@ -59,7 +59,7 @@ test("sleep-to-sleep step window shifts pre-sleep and 4am-fallback steps cleanly
   });
 
   await db.insert(schema.dailyEnergy).values([
-    { userId: "SW-1", day: "2026-12-01", source: "google", totalKcal: 2600, steps: 8000, complete: true },
+    { userId: "SW-1", day: "2026-12-01", source: "google", totalKcal: 2600, steps: 9820, complete: true },
     { userId: "SW-1", day: "2026-12-02", source: "google", totalKcal: 2400, steps: 5000, complete: true },
     { userId: "SW-1", day: "2026-12-03", source: "google", totalKcal: 2500, steps: 7000, complete: true },
     { userId: "SW-1", day: "2026-12-04", source: "google", totalKcal: 2300, steps: 4000, complete: true },
@@ -82,8 +82,17 @@ test("sleep-to-sleep step window shifts pre-sleep and 4am-fallback steps cleanly
       source: "google",
       startTime: new Date("2026-12-02T00:15:00Z"),
       endTime: new Date("2026-12-02T01:30:00Z"),
-      steps: 1200,
+      steps: 600,
       day: "2026-12-02",
+    },
+    // The part after midnight is still pre-sleep even though the interval starts the previous day.
+    {
+      userId: "SW-1",
+      source: "google",
+      startTime: new Date("2026-12-01T23:55:00Z"),
+      endTime: new Date("2026-12-02T00:05:00Z"),
+      steps: 200,
+      day: "2026-12-01",
     },
     // Different source interval on Day 2 must NOT shift google steps
     {
@@ -126,7 +135,7 @@ test("sleep-to-sleep step window shifts pre-sleep and 4am-fallback steps cleanly
   const calHist = await service.history("2026-12-01", "2026-12-04");
   assert.deepEqual(
     calHist.days.map((d) => d.energy?.steps),
-    [8000, 5000, 7000, 4000],
+    [9820, 5000, 7000, 4000],
   );
 
   // Switch to sleep-to-sleep mode
@@ -136,31 +145,31 @@ test("sleep-to-sleep step window shifts pre-sleep and 4am-fallback steps cleanly
   const sleepHist = await service.history("2026-12-01", "2026-12-04");
   assert.deepEqual(
     sleepHist.days.map((d) => d.energy?.steps),
-    [9200, 3800, 7700, 3300],
+    [10520, 4300, 7700, 3300],
   );
 
   const d1 = await service.daily("2026-12-01");
   const d2 = await service.daily("2026-12-02");
-  assert.equal(d1.energy?.steps, 9200);
-  assert.equal(d2.energy?.steps, 3800);
+  assert.equal(d1.energy?.steps, 10520);
+  assert.equal(d2.energy?.steps, 4300);
 
   const snap = await service.homeSnapshot("2026-12-04");
   assert.equal(snap.settings.stepDayMode, "sleep");
-  assert.equal(snap.history30.days.find((d) => d.day === "2026-12-01")?.energy?.steps, 9200);
+  assert.equal(snap.history30.days.find((d) => d.day === "2026-12-01")?.energy?.steps, 10520);
   assert.equal(snap.history30.days.find((d) => d.day === "2026-12-04")?.energy?.steps, 3300);
 
   const strainDay1 = await strainData(db, "SW-1").computeDay("2026-12-01");
-  assert.equal(strainDay1.totalSteps, 9200);
+  assert.equal(strainDay1.totalSteps, 10520);
 
   // Toggle back to calendar: zero-copy restoration
   await service.setPreferences({ stepDayMode: "calendar" });
   const restored = await service.history("2026-12-01", "2026-12-04");
   assert.deepEqual(
     restored.days.map((d) => d.energy?.steps),
-    [8000, 5000, 7000, 4000],
+    [9820, 5000, 7000, 4000],
   );
   const strainCal1 = await strainData(db, "SW-1").computeDay("2026-12-01");
-  assert.equal(strainCal1.totalSteps, 8000);
+  assert.equal(strainCal1.totalSteps, 9820);
 });
 
 test("resolveDayStepCutoff handles all global timezones including midnight DST, fractional offsets, and extreme zones", () => {

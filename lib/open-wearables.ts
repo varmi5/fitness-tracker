@@ -9,6 +9,7 @@ import {
   historyInput,
   localDay,
   recoveryInput,
+  resolveLocalDayStart,
   sleepInput,
   workoutInput,
   type EnergySource,
@@ -167,9 +168,8 @@ function intOrNull(v: unknown): number | null {
   return typeof v === "number" && Number.isFinite(v) ? Math.round(v) : null;
 }
 
-async function fetchDatedWeights(encUser: string, from: string, endIso: string) {
-  const startIso = `${addDays(from, -1)}T00:00:00Z`;
-  const query = new URLSearchParams({ start_time: startIso, end_time: endIso, types: "weight", limit: "1000" });
+async function fetchOwTimeseries(encUser: string, params: Record<string, string>) {
+  const query = new URLSearchParams({ ...params, limit: "1000" });
   const samples: Record<string, unknown>[] = [];
   const seen = new Set<string>();
   for (;;) {
@@ -434,7 +434,7 @@ async function runOpenWearablesSync(
       workoutsRes,
       sleepEventsRes,
       hrRes,
-      stepsTsRes,
+      stepItems,
       weightItems,
     ] = await Promise.all([
       owFetch(`/api/v1/users/${encUser}/connections`),
@@ -447,10 +447,12 @@ async function runOpenWearablesSync(
       owFetch(
         `/api/v1/users/${encUser}/timeseries?start_time=${encodeURIComponent(startIso)}&end_time=${encodeURIComponent(endIso)}&types=heart_rate&resolution=1min&filter_by_priority=true&limit=100`,
       ).catch(() => ({ ok: false, status: 404, data: null })),
-      owFetch(
-        `/api/v1/users/${encUser}/timeseries?start_time=${encodeURIComponent(startIso)}&end_time=${encodeURIComponent(endIso)}&types=steps&filter_by_priority=true&limit=100`,
-      ).catch(() => ({ ok: false, status: 404, data: null })),
-      fetchDatedWeights(encUser, from, endIso).catch(() => []),
+      fetchOwTimeseries(encUser, {
+        start_time: resolveLocalDayStart(from, tz).toISOString(),
+        end_time: resolveLocalDayStart(addDays(to, 1), tz).toISOString(),
+        types: "steps", filter_by_priority: "true",
+      }).catch(() => []),
+      fetchOwTimeseries(encUser, { start_time: `${addDays(from, -1)}T00:00:00Z`, end_time: endIso, types: "weight" }).catch(() => []),
     ]);
 
     if (!connRes.ok && connRes.status === 404) {
@@ -480,7 +482,6 @@ async function runOpenWearablesSync(
     const workoutItems = unwrapItems<Record<string, unknown>>(workoutsRes.data);
     const sleepEventItems = unwrapItems<Record<string, unknown>>(sleepEventsRes.data);
     const hrItems = unwrapItems<Record<string, unknown>>(hrRes.data);
-    const stepItems = unwrapItems<Record<string, unknown>>(stepsTsRes.data);
 
     // Body summary is either a single BodySummary object or wrapped
     const bodyObj =
@@ -837,7 +838,7 @@ async function runOpenWearablesSync(
       syncedHeartRateSamples = hrBatch.length;
 
       // 6. Step Timeseries -> stepInterval
-      const stepBatch: {
+      const stepRows = new Map<string, {
         userId: string;
         source: string;
         startTime: Date;
@@ -846,7 +847,7 @@ async function runOpenWearablesSync(
         day: string;
         dataSource: string;
         syncedAt: Date;
-      }[] = [];
+      }>();
       for (const item of stepItems) {
         if (item.is_daily_total === true) continue;
         const ts = typeof item.timestamp === "string" ? item.timestamp : null;
@@ -864,7 +865,7 @@ async function runOpenWearablesSync(
         if (Number.isNaN(end.getTime()) || end <= start) continue;
         const day = localDay(start, tz);
         if (day < from || day > to) continue;
-        stepBatch.push({
+        stepRows.set(`${source}|${start.toISOString()}|${end.toISOString()}`, {
           userId,
           source,
           startTime: start,
@@ -875,10 +876,18 @@ async function runOpenWearablesSync(
           syncedAt: new Date(),
         });
       }
+      const stepBatch = [...stepRows.values()];
       for (let i = 0; i < stepBatch.length; i += 500) {
-        await tx.insert(stepInterval).values(stepBatch.slice(i, i + 500)).onConflictDoNothing();
+        await tx.insert(stepInterval).values(stepBatch.slice(i, i + 500)).onConflictDoUpdate({
+          target: [stepInterval.userId, stepInterval.source, stepInterval.startTime, stepInterval.endTime],
+          set: { steps: sql`excluded.steps`, syncedAt: sql`excluded.synced_at` },
+        });
       }
       syncedStepIntervals = stepBatch.length;
+
+      const strainFrom = settings.stepDayMode === "sleep" ? addDays(from, -1) : from;
+      await tx.delete(dailyStrain)
+        .where(and(eq(dailyStrain.userId, userId), gte(dailyStrain.day, strainFrom), lte(dailyStrain.day, to)));
 
       const isConnected = linked.status === "connected" || providersList.length > 0 || syncedDays > 0 || syncedWorkouts > 0 || syncedSleepDays > 0 || syncedStepIntervals > 0 || hrItems.length > 0 || weightsByDay.size > 0;
       const label = providersList.length > 0 ? providersList.map(formatSourceLabel).join(", ") : isConnected ? "Open Wearables linked" : "Awaiting device link";
