@@ -336,16 +336,18 @@ test("syncOpenWearables ingests Apple Health + Garmin safely, isolates users, sk
       return Response.json({ data: samples });
     }
     if (url.includes("types=steps")) {
+      const secondPage = new URL(url).searchParams.get("cursor") === "more-steps";
       return Response.json({
         data: [
           {
-            timestamp: "2026-11-24T07:35:00Z",
+            timestamp: secondPage ? "2026-11-24T00:15:00Z" : "2026-11-24T07:35:00Z",
             window_seconds: 600,
             type: "steps",
             value: 1600,
             source: { provider: "apple_health" },
           },
         ],
+        pagination: { next_cursor: secondPage ? null : "more-steps" },
       });
     }
     return Response.json({ data: [] });
@@ -364,6 +366,7 @@ test("syncOpenWearables ingests Apple Health + Garmin safely, isolates users, sk
     assert.equal(syncRes.syncedDays, 1);
     assert.equal(syncRes.syncedWorkouts, 1);
     assert.equal(syncRes.syncedHeartRateSamples, 35);
+    assert.equal(syncRes.syncedStepIntervals, 2);
 
     const status1 = await openWearablesStatus(typedDb, "OW-1");
     assert.equal(status1.connected, true);
