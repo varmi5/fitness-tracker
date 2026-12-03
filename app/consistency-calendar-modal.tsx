@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, Dumbbell, Footprints, X } from "lucide-react";
-import { CALORIE_TOLERANCE_KCAL, STEP_GOAL_TOLERANCE, calorieCalendarStatus, isRunningWorkout, proteinCalendarStatus, stepCalendarStatus, stepGoalCutoff, type CalendarStatus } from "../lib/consistency-calendar";
+import { CALORIE_TOLERANCE_KCAL, calorieCalendarStatus, isRunningWorkout, proteinCalendarStatus, stepCalendarStatus, type CalendarStatus } from "../lib/consistency-calendar";
 import type { DailyStrainView, HistoryDay, NutritionHistory, NutritionSettings } from "./types";
 
 type AdherenceFilter = "all" | "protein" | "calories" | "steps" | "gym" | "running";
@@ -19,6 +19,7 @@ interface ConsistencyCalendarModalProps {
   stepsThreshold?: number;
   onClose: () => void;
   onJumpToDay: (day: string) => void;
+  onOpenStepGoalSettings: () => void;
 }
 
 function monthBounds(ym: string): { from: string; to: string; label: string; daysInMonth: number; startDow: number } {
@@ -52,6 +53,7 @@ export function ConsistencyCalendarModal({
   stepsThreshold = 10500,
   onClose,
   onJumpToDay,
+  onOpenStepGoalSettings,
 }: ConsistencyCalendarModalProps) {
   const [month, setMonth] = useState(today.slice(0, 7));
   const [filter, setFilter] = useState<AdherenceFilter>("all");
@@ -101,8 +103,7 @@ export function ConsistencyCalendarModal({
   if (!open) return null;
 
   const isBulkMode = Boolean(settings.bulkMode);
-  const stepCutoff = stepGoalCutoff(stepsThreshold).toLocaleString("en-GB");
-
+  const stepGoal = stepsThreshold.toLocaleString("en-GB");
 
   const cells: (string | null)[] = [
     ...Array.from({ length: bounds.startDow }, () => null),
@@ -118,7 +119,7 @@ export function ConsistencyCalendarModal({
       none: "No calories logged",
     },
     protein: { good: "Goal met", near: "Within 10% of goal", bad: "Below goal", none: "No protein data" },
-    steps: { good: `≥ ${stepCutoff} steps`, bad: `< ${stepCutoff} steps`, none: "No step data" },
+    steps: { good: `${stepGoal}-step goal met`, bad: "Below step goal", none: "No step data" },
     gym: { good: "Gym workout logged", none: "No gym workout logged" },
     running: { good: "Run logged", none: "No run logged" },
   };
@@ -268,7 +269,11 @@ export function ConsistencyCalendarModal({
                 </span>
               ))}
             </div>
-            {filter === "steps" && <p className="metric-provenance">{stepsThreshold.toLocaleString("en-GB")}-step goal with a {STEP_GOAL_TOLERANCE}-step margin.</p>}
+            {filter === "steps" && (
+              <button type="button" className="secondary compact" style={{ justifySelf: "start" }} onClick={onOpenStepGoalSettings}>
+                Change step goal <ChevronRight size={14} />
+              </button>
+            )}
           </section>
 
           <section className="card" style={{ display: "grid", gap: ".55rem" }}>

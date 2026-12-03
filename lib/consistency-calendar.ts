@@ -1,5 +1,5 @@
 export const CALORIE_TOLERANCE_KCAL = 50;
-export const STEP_GOAL_TOLERANCE = 200;
+export const STEP_GOAL_TOLERANCE_PERCENT = 3;
 
 export type CalendarStatus = "good" | "near" | "bad" | "none";
 
@@ -14,13 +14,9 @@ export function proteinCalendarStatus(protein: number | null | undefined, target
   return protein >= target ? "good" : protein >= target * 0.9 ? "near" : "bad";
 }
 
-export function stepGoalCutoff(target: number) {
-  return Math.max(0, target - STEP_GOAL_TOLERANCE);
-}
-
 export function stepCalendarStatus(steps: number | null | undefined, target: number): CalendarStatus {
   if (steps == null) return "none";
-  return steps >= stepGoalCutoff(target) ? "good" : "bad";
+  return steps * 100 >= target * (100 - STEP_GOAL_TOLERANCE_PERCENT) ? "good" : "bad";
 }
 
 export function isRunningWorkout(title: string) {

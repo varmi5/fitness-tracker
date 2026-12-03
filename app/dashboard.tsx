@@ -283,7 +283,7 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
   const [trendsMetric, setTrendsMetric] = useState<TrendMetricKind | null>(null);
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [dataSourcesOpen, setDataSourcesOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState<false | "profile" | "notifications" | "google" | "passkeys">(false);
+  const [settingsOpen, setSettingsOpen] = useState<false | "profile" | "notifications" | "google" | "passkeys" | "step-goal">(false);
   const [onboardingOpen, setOnboardingOpen] = useState(Boolean(initial.settings.needsOnboarding));
   const [onboardingInitialStep, setOnboardingInitialStep] = useState(1);
   const [bodySubPage, setBodySubPage] = useState<"physique" | null>(null);
@@ -1658,6 +1658,7 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
               openNotifications={settingsOpen === "notifications"}
               openGoogle={settingsOpen === "google"}
               openPasskeys={settingsOpen === "passkeys"}
+              openStepGoal={settingsOpen === "step-goal"}
               today={today}
               day={homeDaily}
               pulse={pulseInsights}
@@ -1781,6 +1782,11 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
           recentHistory={history30}
           stepsThreshold={strainSettings?.walkingStepThreshold ?? 10500}
           onClose={() => setCalendarOpen(false)}
+          onOpenStepGoalSettings={() => {
+            setCalendarOpen(false);
+            setDataSourcesOpen(false);
+            setSettingsOpen("step-goal");
+          }}
           onJumpToDay={(day) => {
             navigate("Today");
             void selectHomeDay(day);

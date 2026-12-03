@@ -21,11 +21,14 @@ test("protein uses the recorded date's goal and the running filter excludes walk
   assert.equal(isRunningWorkout("Indoor cycling"), false);
 });
 
-test("the step goal goes green within 200 steps and keeps missing readings unknown", () => {
-  assert.equal(stepCalendarStatus(9799, 10000), "bad");
-  assert.equal(stepCalendarStatus(9800, 10000), "good");
-  assert.equal(stepCalendarStatus(9900, 10000), "good");
+test("the step goal goes green at 97% and keeps missing readings unknown", () => {
+  assert.equal(stepCalendarStatus(9699, 10000), "bad");
+  assert.equal(stepCalendarStatus(9700, 10000), "good");
   assert.equal(stepCalendarStatus(10000, 10000), "good");
-  assert.equal(stepCalendarStatus(10300, 10500), "good");
+  assert.equal(stepCalendarStatus(7759, 8000), "bad");
+  assert.equal(stepCalendarStatus(7760, 8000), "good");
+  assert.equal(stepCalendarStatus(9700, 10001), "bad");
+  assert.equal(stepCalendarStatus(9701, 10001), "good");
+  assert.equal(stepCalendarStatus(0, 0), "good");
   assert.equal(stepCalendarStatus(null, 10000), "none");
 });
