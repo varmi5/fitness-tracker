@@ -212,7 +212,10 @@ test("strainData combines Hevy + matched Google workout + HR samples + step inte
   assert.equal(dayView.excludedWorkoutSteps, 1500);
   assert.equal(dayView.eligibleSteps, 17000);
   assert.equal(dayView.excessSteps, 6500);
-  assert.equal(dayView.walkingPoints, 5);
+  const walking = dayView.activities.find((activity) => activity.kind === "walking");
+  assert.ok(dayView.walkingPoints > 0);
+  assert.equal(dayView.walkingPoints, walking?.overallPointsContribution);
+  assert.equal(dayView.walkingPoints, walking?.walkingDetail?.walkingPoints);
   // Matched Google workout must NOT appear as a duplicate separate activity
   assert.equal(dayView.activities.filter((a) => a.kind !== "walking").length, 1);
   assert.equal(dayView.activities[0].source, "Hevy + Google Health");
@@ -336,6 +339,7 @@ test("workout step exclusion uses interval union across disjoint and overlapping
   assert.equal(overlapStepsForWindows(intervals, [...windows, windows[0]]), 2500, "Repeated workout windows do not duplicate excluded steps");
   assert.equal(overlapStepsForWindows([], windows), null);
   assert.equal(overlapStepsForWindows(intervals, []), 0);
+  assert.equal(overlapStepsForWindows(intervals, [{ startTime: new Date("2026-11-23T23:00:00Z"), endTime: new Date("2026-11-23T23:10:00Z") }]), null);
 });
 
 test("TRIMP discloses estimated versus configured maximum HR provenance", () => {

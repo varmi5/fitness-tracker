@@ -1193,6 +1193,9 @@ test("Stage 2: syncGoogle paginates HR samples, backfills workout avgHrBpm, reco
     if (url.includes("/dataTypes/body-fat/")) {
       return new Response("Forbidden", { status: 403 });
     }
+    if (url.includes("/dataTypes/steps/dataPoints:dailyRollUp")) {
+      return Response.json({ rollupDataPoints: [{ civilStartTime: { date: { year: 2026, month: 11, day: 23 } }, steps: { countSum: 900 } }] });
+    }
     if (url.includes("dailyRollUp")) {
       return new Response(JSON.stringify({ rollupDataPoints: [] }), { status: 200 });
     }
@@ -1204,6 +1207,7 @@ test("Stage 2: syncGoogle paginates HR samples, backfills workout avgHrBpm, reco
     assert.equal(res.syncedHeartRateSamples, 2);
     assert.equal(res.syncedStepIntervals, 2);
     assert.equal((await nutrition.daily("2026-11-22")).energy?.steps, 10520);
+    assert.deepEqual((await nutrition.history("2026-11-22", "2026-11-23")).days.map((day) => day.energy?.steps), [10520, 250]);
     assert.equal((await strain.history("2026-11-22", "2026-11-22"))[0].totalSteps, 10520);
     assert.equal(res.diagnostics["heart-rate"].status, "ok");
     assert.equal(res.diagnostics["heart-rate"].count, 2);

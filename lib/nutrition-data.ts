@@ -74,6 +74,7 @@ import { queueGoogleMeal } from "./google-sync-queue";
 import {
   applyRecoverySourceSettings,
   pickSourceRow,
+  pickStepSource,
   DEFAULT_ENERGY_PRIORITY,
   DEFAULT_RECOVERY_PRIORITY,
   dedupeWorkoutsAcrossSources,
@@ -325,29 +326,23 @@ export function nutritionData(db: AuthDatabase, userId: string) {
     trackingMode: TrackingMode,
     primarySource?: SourcePreference,
     sourceSettings: SourceSettings = {},
-  ): EnergyRecord | null {
+  ): { energy: EnergyRecord | null; stepSource: EnergySource | null } {
     if (trackingMode === "manual") {
       const choices = [preferred === "apple" ? bySource.apple : undefined, bySource.manual];
       const picked = choices.find((row) => row && isSourceVisible(sourceSettings.energy, row.source));
-      return picked ? { ...picked, steps: isSourceVisible(sourceSettings.steps, picked.source) ? picked.steps : null } : null;
+      const steps = picked && isSourceVisible(sourceSettings.steps, picked.source) ? picked.steps : null;
+      return { energy: picked ? { ...picked, steps } : null, stepSource: steps == null ? null : picked?.source ?? null };
     }
     const rows = Object.values(bySource).filter((row) => row.source !== "manual" || !hasGoogleConnected || sourceSettings.energy != null);
     const energyPreference = metricPreference(sourceSettings, "energy", typeof primarySource === "string" ? primarySource : undefined);
     const energy = pickSourceRow(rows, energyPreference, DEFAULT_ENERGY_PRIORITY, (row) => row.totalKcal != null)
       ?? pickSourceRow(rows, energyPreference, DEFAULT_ENERGY_PRIORITY, (row) => row.activeKcal != null);
-    const steps = pickSteps(bySource, sourceSettings, energy);
+    const steps = pickStepSource(Object.values(bySource), sourceSettings.steps);
     const base = energy ?? steps ?? pickSourceRow(rows, sourceSettings.weight, DEFAULT_ENERGY_PRIORITY, (row) => row.weightKg != null);
-    return base ? {
-      ...base,
-      totalKcal: energy?.totalKcal ?? null,
-      activeKcal: energy?.activeKcal ?? null,
-      steps: steps?.steps ?? null,
-    } : null;
-  }
-
-  function pickSteps(sources: Partial<Record<EnergySource, EnergyRecord>>, settings: SourceSettings, base: EnergyRecord | null) {
-    if (!settings.steps && base?.steps != null) return base;
-    return pickSourceRow(Object.values(sources), settings.steps, DEFAULT_ENERGY_PRIORITY, (row) => row.steps != null);
+    return {
+      energy: base ? { ...base, totalKcal: energy?.totalKcal ?? null, activeKcal: energy?.activeKcal ?? null, steps: steps?.steps ?? null } : null,
+      stepSource: steps?.source ?? null,
+    };
   }
 
   function weightSources(sources: Partial<Record<EnergySource, EnergyRecord>>) {
@@ -576,7 +571,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
       sleepByDay.set(row.day, entry);
     }
     await applyStepWindowAdjustments([day], new Map([[day, energySources]]), sleepByDay, prefs);
-    const energy = pickEnergy(energySources, prefs.preferredEnergySource, prefs.hasGoogleConnected, prefs.trackingMode, prefs.primaryRecoverySource, prefs.sourceSettings);
+    const { energy, stepSource } = pickEnergy(energySources, prefs.preferredEnergySource, prefs.hasGoogleConnected, prefs.trackingMode, prefs.primaryRecoverySource, prefs.sourceSettings);
     const sleepSources = sleepByDay.get(day) ?? {};
     const sleep = pickSleep(sleepSources, prefs.trackingMode, metricPreference(prefs.sourceSettings, "sleep", prefs.primaryRecoverySource));
 
@@ -606,7 +601,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
       preferredEnergySource: prefs.preferredEnergySource,
       energy,
       energySources,
-      stepSource: energy?.steps == null ? null : pickSteps(energySources, prefs.sourceSettings, energySources[energy.source] ?? null)?.source ?? null,
+      stepSource,
       weightSources: weightSources(energySources),
       sleep,
       recovery,
@@ -713,7 +708,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
       const remaining = totals.calories == null ? target : round1(target - totals.calories);
       const diaryComplete = isDayComplete(day, activeDay);
       const sources = energyByDay.get(day) ?? {};
-      const energy = pickEnergy(sources, prefs.preferredEnergySource, prefs.hasGoogleConnected, prefs.trackingMode, prefs.primaryRecoverySource, prefs.sourceSettings);
+      const { energy, stepSource } = pickEnergy(sources, prefs.preferredEnergySource, prefs.hasGoogleConnected, prefs.trackingMode, prefs.primaryRecoverySource, prefs.sourceSettings);
       const sleep = pickSleep(sleepByDay.get(day) ?? {}, prefs.trackingMode, metricPreference(prefs.sourceSettings, "sleep", prefs.primaryRecoverySource));
       const recovery = pickRecovery(recoveryByDay.get(day) ?? {}, prefs.trackingMode, prefs.primaryRecoverySource, prefs.sourceSettings);
       const workouts = pickWorkouts(workoutsByDay.get(day) ?? [], prefs.trackingMode, metricPreference(prefs.sourceSettings, "workouts", prefs.primaryWorkoutSource));
@@ -732,7 +727,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
         remaining,
         diaryComplete,
         energy,
-        stepSource: energy?.steps == null ? null : pickSteps(sources, prefs.sourceSettings, sources[energy.source] ?? null)?.source ?? null,
+        stepSource,
         weightSources: weightSources(sources),
         sleep,
         recovery,
@@ -1678,7 +1673,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
       const remaining = totals.calories == null ? target : round1(target - totals.calories);
       const diaryComplete = isDayComplete(day, activeDay);
       const sources = energyByDay.get(day) ?? {};
-      const energy = pickEnergy(sources, prefs.preferredEnergySource, prefs.hasGoogleConnected, prefs.trackingMode, prefs.primaryRecoverySource, prefs.sourceSettings);
+      const { energy, stepSource } = pickEnergy(sources, prefs.preferredEnergySource, prefs.hasGoogleConnected, prefs.trackingMode, prefs.primaryRecoverySource, prefs.sourceSettings);
       const sleep = pickSleep(sleepByDay.get(day) ?? {}, prefs.trackingMode, metricPreference(prefs.sourceSettings, "sleep", prefs.primaryRecoverySource));
       const recovery = pickRecovery(recoveryByDay.get(day) ?? {}, prefs.trackingMode, prefs.primaryRecoverySource, prefs.sourceSettings);
       const workouts = pickWorkouts(workoutsByDay.get(day) ?? [], prefs.trackingMode, metricPreference(prefs.sourceSettings, "workouts", prefs.primaryWorkoutSource));
@@ -1697,7 +1692,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
         remaining,
         diaryComplete,
         energy,
-        stepSource: energy?.steps == null ? null : pickSteps(sources, prefs.sourceSettings, sources[energy.source] ?? null)?.source ?? null,
+        stepSource,
         weightSources: weightSources(sources),
         sleep,
         recovery,

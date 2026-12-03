@@ -56,9 +56,11 @@ test("sleep-to-sleep step window shifts pre-sleep and 4am-fallback steps cleanly
     trackingMode: "fitbit",
     preferredEnergySource: "google",
     stepDayMode: "calendar",
+    sourceSettings: { energy: { priority: ["apple"], hidden: [] } },
   });
 
   await db.insert(schema.dailyEnergy).values([
+    { userId: "SW-1", day: "2026-12-01", source: "apple", totalKcal: 2400, steps: 2000, complete: true },
     { userId: "SW-1", day: "2026-12-01", source: "google", totalKcal: 2600, steps: 9820, complete: true },
     { userId: "SW-1", day: "2026-12-02", source: "google", totalKcal: 2400, steps: 5000, complete: true },
     { userId: "SW-1", day: "2026-12-03", source: "google", totalKcal: 2500, steps: 7000, complete: true },
@@ -133,6 +135,8 @@ test("sleep-to-sleep step window shifts pre-sleep and 4am-fallback steps cleanly
 
   // Calendar mode baseline
   const calHist = await service.history("2026-12-01", "2026-12-04");
+  assert.equal(calHist.days[0].energy?.source, "apple");
+  assert.equal(calHist.days[0].stepSource, "google");
   assert.deepEqual(
     calHist.days.map((d) => d.energy?.steps),
     [9820, 5000, 7000, 4000],
@@ -160,6 +164,7 @@ test("sleep-to-sleep step window shifts pre-sleep and 4am-fallback steps cleanly
 
   const strainDay1 = await strainData(db, "SW-1").computeDay("2026-12-01");
   assert.equal(strainDay1.totalSteps, 10520);
+  assert.equal(strainDay1.activities.find((activity) => activity.kind === "walking")?.walkingDetail?.totalSteps, 10520);
 
   // Toggle back to calendar: zero-copy restoration
   await service.setPreferences({ stepDayMode: "calendar" });
