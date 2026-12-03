@@ -39,6 +39,7 @@ import {
   pickSourceRow,
   rankSources,
   pickDailyEnergyRow,
+  pickStepSource,
   selectRecoveryByDay,
   selectDailyHrStream,
 } from "./source-priority";
@@ -194,28 +195,32 @@ export async function getPulseInsightsForUser(
     energyByDayRaw.set(e.day, list);
   }
   const energyByDay = new Map<string, (typeof energyRows)[number]>();
+  const stepsByDay = new Map<string, { source: string; steps: number | null }>();
   for (const [d, rows] of energyByDayRaw.entries()) {
     const preferredEnergy = metricPreference(sourceSettings, "energy", primaryRecoverySource);
     const chosen = pickSourceRow(rows, preferredEnergy, DEFAULT_ENERGY_PRIORITY, (row) => row.totalKcal != null || row.activeKcal != null)
       ?? pickDailyEnergyRow(rows, preferredEnergy);
     if (chosen) energyByDay.set(d, chosen);
+    const steps = pickStepSource(rows, sourceSettings.steps);
+    if (steps) stepsByDay.set(d, { source: steps.source, steps: steps.steps });
   }
 
-  let adjustedStepsByDay: Map<string, number | null> | null = null;
-  if (nutritionPrefRows[0]?.stepDayMode === "sleep" && energyByDay.size > 0) {
+  if (nutritionPrefRows[0]?.stepDayMode === "sleep" && stepsByDay.size > 0) {
     const nextDay = addDays(day, 1);
     const nextSleepRows = await db
       .select()
       .from(schema.dailySleep)
       .where(and(eq(schema.dailySleep.userId, userId), eq(schema.dailySleep.day, nextDay)));
-    const nextSleepPicked = pickSourceRow(nextSleepRows, sleepPreference, DEFAULT_RECOVERY_PRIORITY, () => true);
-    const sleepStartByDay = new Map<string, Date | null | undefined>();
-    for (const [d, s] of sleepByDay.entries()) sleepStartByDay.set(d, s.sleepStart ?? null);
-    sleepStartByDay.set(nextDay, nextSleepPicked?.sleepStart ?? null);
+    const dailyStepSleep = new Map<string, (typeof sleepRows)[number]>();
+    for (const sleep of [...sleepRows, ...nextSleepRows]) {
+      if (!isSourceVisible(sleepPreference, sleep.source)) continue;
+      const current = dailyStepSleep.get(sleep.day);
+      if (!current || sleepRank(sleep.source) < sleepRank(current.source)) dailyStepSleep.set(sleep.day, sleep);
+    }
+    const sleepStartByDay = new Map([...dailyStepSleep].map(([d, sleep]) => [d, sleep.sleepStart]));
     const shifts = await loadPostMidnightStepShifts(db, userId, dayRange(from180, nextDay), timezone, sleepStartByDay);
-    adjustedStepsByDay = new Map<string, number | null>();
-    for (const [d, e] of energyByDay.entries()) {
-      adjustedStepsByDay.set(d, adjustDaySteps(e.steps, d, e.source, shifts));
+    for (const [d, entry] of stepsByDay) {
+      entry.steps = adjustDaySteps(entry.steps, d, entry.source, shifts);
     }
   }
 
@@ -401,7 +406,7 @@ export async function getPulseInsightsForUser(
         zone13Min: w?.cardioMin ?? (e?.activeZoneMinutes != null ? e.activeZoneMinutes : null),
         zone45Min: w?.vigorousMin ?? null,
         strengthMin: hasAnyWorkoutHistory ? (w?.strengthMin ?? 0) : null,
-        steps: adjustedStepsByDay ? (adjustedStepsByDay.get(d) ?? null) : (e?.steps ?? null),
+        steps: stepsByDay.get(d)?.steps ?? null,
         vo2max: r?.vo2Max ?? null,
         restingHr: r?.restingHrBpm ?? null,
         weightKg: e?.weightKg ?? null,
@@ -454,9 +459,8 @@ export async function getPulseInsightsForUser(
     const kcalTgt = tgtRow?.calories ?? 2000;
     const protTgt = tgtRow?.proteinG ?? 130;
     const w = workoutsByDay.get(d);
-    const e = energyByDay.get(d);
     const s = sleepByDay.get(d);
-    const daySteps = adjustedStepsByDay ? (adjustedStepsByDay.get(d) ?? null) : (e?.steps ?? null);
+    const daySteps = stepsByDay.get(d)?.steps ?? null;
 
     return {
       day: d,

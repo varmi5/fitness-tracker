@@ -1,23 +1,21 @@
-import { and, asc, desc, eq, gte, inArray, lte } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, lt, lte } from "drizzle-orm";
 import type { z } from "zod";
 import type { AuthDatabase } from "./auth";
 import { dedupeHevyWorkouts, findMatchingGoogleWorkout } from "./hevy";
 import { metricPreference } from "./data-source-settings";
 import { MUSCLE_GROUPS, type MuscleGroup } from "./muscle-map";
-import { addDays, dayRange } from "./nutrition-model";
+import { addDays, dayRange, resolveLocalDayStart } from "./nutrition-model";
 import {
-  DEFAULT_ENERGY_PRIORITY,
   DEFAULT_RECOVERY_PRIORITY,
   DEFAULT_WORKOUT_PRIORITY,
   dedupeWorkoutsAcrossSources,
   isSourceVisible,
   pickSourceRow,
   formatSourceLabel,
-  pickDailyEnergyRow,
+  pickStepSource,
   selectHrSamplesForWindow,
-  selectStepIntervalsForEnergySource,
 } from "./source-priority";
-import { adjustDaySteps, loadPostMidnightStepShifts } from "./step-window";
+import { adjustDaySteps, loadPostMidnightStepShifts, resolveDayStepCutoff } from "./step-window";
 import {
   dailyEnergy,
   dailySleep,
@@ -121,17 +119,19 @@ export function overlapStepsForWindows(
     else merged.push({ ...window });
   }
   let excluded = 0;
+  let observed = false;
   for (const interval of intervals) {
     const start = interval.startTime.getTime();
     const end = interval.endTime.getTime();
     const duration = end - start;
-    if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(interval.steps) || interval.steps <= 0) continue;
+    if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(interval.steps) || interval.steps < 0) continue;
     const overlap = merged.reduce((sum, window) => sum + Math.max(0, Math.min(end, window.end) - Math.max(start, window.start)), 0);
+    if (overlap > 0) observed = true;
     // Uniform-within-interval allocation is an estimate. Union first so two
     // disjoint sessions both count, while overlapping sessions count once.
     excluded += interval.steps * Math.min(1, overlap / duration);
   }
-  return Math.round(excluded);
+  return observed ? Math.round(excluded) : null;
 }
 
 const STRENGTH_KEYWORDS =
@@ -219,7 +219,7 @@ export function strainData(db: AuthDatabase, userId: string) {
   async function computeDay(day: string, settingsOverride?: StrainSettings): Promise<DailyStrainView> {
     const settings = settingsOverride ?? (await getSettings());
 
-    const [rawHevyRows, rawWorkoutRows, hrRows, energyRows, stepRows, navPrefRows] = await Promise.all([
+    const [rawHevyRows, rawWorkoutRows, hrRows, energyRows, navPrefRows] = await Promise.all([
       db
         .select()
         .from(hevyWorkout)
@@ -239,11 +239,6 @@ export function strainData(db: AuthDatabase, userId: string) {
         .select()
         .from(dailyEnergy)
         .where(and(eq(dailyEnergy.userId, userId), eq(dailyEnergy.day, day))),
-      db
-        .select()
-        .from(stepInterval)
-        .where(and(eq(stepInterval.userId, userId), eq(stepInterval.day, day)))
-        .orderBy(asc(stepInterval.startTime)),
       db
         .select({
           primaryWorkoutSource: nutritionPreference.primaryWorkoutSource,
@@ -465,12 +460,13 @@ export function strainData(db: AuthDatabase, userId: string) {
       });
     }
 
-    const selectedEnergy = sourceSettings.steps
-      ? pickSourceRow(energyRows, sourceSettings.steps, DEFAULT_ENERGY_PRIORITY, (row) => row.steps != null)
-      : pickDailyEnergyRow(energyRows, navPrefRows[0]?.primaryRecoverySource);
+    const selectedEnergy = pickStepSource(energyRows, sourceSettings.steps);
     let totalSteps = selectedEnergy?.steps ?? null;
+    const nextDay = addDays(day, 1);
+    const tz = navPrefRows[0]?.timezone ?? "Europe/London";
+    let walkingStart = resolveLocalDayStart(day, tz);
+    let walkingEnd = resolveLocalDayStart(nextDay, tz);
     if (navPrefRows[0]?.stepDayMode === "sleep" && selectedEnergy?.steps != null) {
-      const nextDay = addDays(day, 1);
       const sleepRowsForWindow = await db
         .select({ day: dailySleep.day, source: dailySleep.source, sleepStart: dailySleep.sleepStart })
         .from(dailySleep)
@@ -486,17 +482,26 @@ export function strainData(db: AuthDatabase, userId: string) {
         );
         sleepStartByDay.set(d, picked?.sleepStart ?? null);
       }
-      const tz = navPrefRows[0]?.timezone ?? "Europe/London";
+      walkingStart = resolveDayStepCutoff(day, sleepStartByDay.get(day), tz).cutoff;
+      walkingEnd = resolveDayStepCutoff(nextDay, sleepStartByDay.get(nextDay), tz).cutoff;
       const shifts = await loadPostMidnightStepShifts(db, userId, [day, nextDay], tz, sleepStartByDay);
       totalSteps = adjustDaySteps(selectedEnergy.steps, day, selectedEnergy.source, shifts);
     }
-    const filteredStepRows = selectStepIntervalsForEnergySource(stepRows.filter((r) => isSourceVisible(sourceSettings.steps, r.source)), selectedEnergy?.source);
-    const verifiedWorkoutSteps = overlapStepsForWindows(filteredStepRows, workoutWindows);
+    const walkingWorkoutWindows = workoutWindows.map(({ startTime, endTime }) => ({
+      startTime: startTime < walkingStart ? walkingStart : startTime,
+      endTime: endTime > walkingEnd ? walkingEnd : endTime,
+    })).filter(({ startTime, endTime }) => endTime > startTime);
+    const stepRows = selectedEnergy && walkingWorkoutWindows.length ? await db.select().from(stepInterval).where(and(
+      eq(stepInterval.userId, userId), eq(stepInterval.source, selectedEnergy.source),
+      inArray(stepInterval.day, [addDays(day, -1), day, nextDay]),
+      lt(stepInterval.startTime, walkingEnd), gt(stepInterval.endTime, walkingStart),
+    )) : [];
+    const verifiedWorkoutSteps = overlapStepsForWindows(stepRows, walkingWorkoutWindows);
     const walking = computeWalkingContribution(
       {
         totalSteps,
         verifiedWorkoutSteps,
-        hasWorkoutOnDay: workoutWindows.length > 0,
+        hasWorkoutOnDay: walkingWorkoutWindows.length > 0,
       },
       settings,
     );
@@ -518,37 +523,33 @@ export function strainData(db: AuthDatabase, userId: string) {
       act.overallPointsContribution = Math.round(activityPointsPool * share * 10) / 10;
     }
 
-    if (totalSteps != null || !settings.walkingEnabled) {
-      activities.push({
-        id: `walking:${day}`,
-        kind: "walking",
-        title: "Daily Walking",
-        source: selectedEnergy?.source && selectedEnergy.source !== "manual"
-          ? `${formatSourceLabel(selectedEnergy.source)} Steps`
-          : "Manual / Device Steps",
-        startTime: null,
-        endTime: null,
-        durationSeconds: null,
-        distanceMeters: selectedEnergy?.distanceMeters ?? null,
-        caloriesKcal: null,
-        avgHrBpm: null,
-        cRaw: 0,
-        mRaw: 0,
-        overallPointsContribution: composite.attribution.walkingPoints,
-        status: walking.status === "measured" ? "complete" : walking.status === "disabled" ? "disabled" : "incomplete",
-        notes: [walking.note],
-        walkingDetail: {
-          totalSteps: walking.totalSteps,
-          excludedWorkoutSteps: walking.excludedWorkoutSteps,
-          eligibleSteps: walking.eligibleSteps,
-          threshold: walking.threshold,
-          excessSteps: walking.excessSteps,
-          walkingPoints: walking.walkingPoints,
-          sensitivity: settings.walkingSensitivity,
-          maxPoints: settings.walkingMaxPoints,
-        },
-      });
-    }
+    activities.push({
+      id: `walking:${day}`,
+      kind: "walking",
+      title: "Daily Walking",
+      source: selectedEnergy ? formatSourceLabel(selectedEnergy.source) : "Steps",
+      startTime: null,
+      endTime: null,
+      durationSeconds: null,
+      distanceMeters: selectedEnergy?.distanceMeters ?? null,
+      caloriesKcal: null,
+      avgHrBpm: null,
+      cRaw: 0,
+      mRaw: 0,
+      overallPointsContribution: composite.attribution.walkingPoints,
+      status: walking.status === "measured" ? "complete" : walking.status === "disabled" ? "disabled" : "incomplete",
+      notes: [walking.note],
+      walkingDetail: {
+        totalSteps: walking.totalSteps,
+        excludedWorkoutSteps: walking.excludedWorkoutSteps,
+        eligibleSteps: walking.eligibleSteps,
+        threshold: walking.threshold,
+        excessSteps: walking.excessSteps,
+        walkingPoints: composite.attribution.walkingPoints,
+        sensitivity: settings.walkingSensitivity,
+        maxPoints: settings.walkingMaxPoints,
+      },
+    });
 
     let confidence: DailyStrainView["confidence"] = "rest";
     if (!hasAnyData) {
@@ -573,7 +574,7 @@ export function strainData(db: AuthDatabase, userId: string) {
       muscularStrain: hasAnyData ? composite.muscularStrain : null,
       cRaw: Math.round(totalCRaw * 100) / 100,
       mRaw: Math.round(totalMRaw * 100) / 100,
-      walkingPoints: walking.walkingPoints,
+      walkingPoints: composite.attribution.walkingPoints,
       totalSteps: walking.totalSteps,
       excludedWorkoutSteps: walking.excludedWorkoutSteps,
       eligibleSteps: walking.eligibleSteps,

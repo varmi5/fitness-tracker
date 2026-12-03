@@ -150,6 +150,7 @@ export function TrainingView({
 
   const dayStrain = strain.day === selectedDay ? strain : null;
   const dayActivities = dayStrain?.activities ?? [];
+  const walkingActivity = dayActivities.find((activity) => activity.kind === "walking");
   const overall = dayStrain?.overallStrain ?? null;
   const activeAcwr = loads?.cardioStatus?.acwr ?? loads?.muscularStatus?.acwr ?? null;
   const dayPulse = pulseInsights?.day === selectedDay ? pulseInsights : null;
@@ -483,6 +484,33 @@ export function TrainingView({
 
     if (page.kind === "activity") {
       const act = dayActivities.find((a) => a.id === page.id);
+      if (act?.kind === "walking") {
+        const steps = act.walkingDetail;
+        return <>
+          {backHeader("Daily Walking")}
+          <section className="card" aria-label="Daily steps" style={{ display: "grid", gap: ".55rem" }}>
+            <div className="split-row">
+              <span>{formattedDate}</span>
+              {steps?.totalSteps != null && <small>{act.source}</small>}
+            </div>
+            {steps?.totalSteps == null ? <p className="metric-provenance">No step data for this day.</p> : <>
+              <div className="reading" style={{ margin: 0 }}>{steps.totalSteps.toLocaleString("en-GB")} <small>total steps</small></div>
+              {steps.excludedWorkoutSteps != null && steps.excludedWorkoutSteps > 0 && <div className="split-row">
+                <span>Workout steps excluded from Strain</span>
+                <strong className="num">{steps.excludedWorkoutSteps.toLocaleString("en-GB")}</strong>
+              </div>}
+              <div className="split-row">
+                <span>Steps eligible for Strain</span>
+                <strong className="num">{steps.eligibleSteps?.toLocaleString("en-GB") ?? "—"}</strong>
+              </div>
+              {act.status === "complete" ? <div className="split-row">
+                <span>Walking Strain threshold</span>
+                <strong className="num">{steps.threshold.toLocaleString("en-GB")}</strong>
+              </div> : <p className="metric-provenance">{act.status === "disabled" ? "Walking Strain is turned off." : "Workout step data is missing, so eligible steps are unavailable."}</p>}
+            </>}
+          </section>
+        </>;
+      }
       if (act) {
         const groupedExercises = new Map<string, NonNullable<StrainActivityBreakdown["sets"]>>();
         for (const s of act.sets ?? []) {
@@ -755,9 +783,9 @@ export function TrainingView({
                 </strong>
               </div>
               <div className="stat-mini">
-                <span>Walking</span>
+                <span>Walking Strain</span>
                 <strong className="num" style={{ color: "var(--teal)" }}>
-                  {dayStrain == null || dayStrain.confidence === "incomplete" ? "—" : `+${dayStrain.walkingPoints.toFixed(1)}`}
+                  {walkingActivity && walkingActivity.status !== "incomplete" ? `+${walkingActivity.overallPointsContribution.toFixed(1)}` : "—"}
                 </strong>
               </div>
             </div>
@@ -913,8 +941,8 @@ export function TrainingView({
       {/* Daily Strain Breakdown (Tap any activity → Full-Page Workout Detail) */}
       <section className="card" aria-label="Daily Strain Breakdown" style={{ display: "grid", gap: ".2rem" }}>
         <div className="split-row" style={{ marginBottom: ".25rem" }}>
-          <h2 style={{ fontSize: "1rem", margin: 0 }}>Today&apos;s Activities</h2>
-          <span className="pill">{dayActivities.length}</span>
+          <h2 style={{ fontSize: "1rem", margin: 0 }}>{selectedDay === today ? "Today's Activities" : `Activities · ${formattedDate}`}</h2>
+          <span className="pill">{dayActivities.filter((activity) => activity.kind !== "walking" || activity.walkingDetail?.totalSteps != null).length}</span>
         </div>
 
         {loading ? (
@@ -948,13 +976,13 @@ export function TrainingView({
                     </span>
                   )}
                   {act.mRaw > 0 && <span className="num">Muscular {act.mRaw}</span>}
-                  {act.walkingDetail?.eligibleSteps != null && (
-                    <span className="num">{act.walkingDetail.eligibleSteps.toLocaleString("en-GB")} steps</span>
+                  {act.kind === "walking" && (
+                    <span className="num">{act.walkingDetail?.totalSteps == null ? "No step data" : `${act.walkingDetail.totalSteps.toLocaleString("en-GB")} total steps`}</span>
                   )}
                 </div>
               </div>
               <div style={{ display: "inline-flex", alignItems: "center", gap: ".35rem" }}>
-                <strong className="num">+{act.overallPointsContribution.toFixed(1)}</strong>
+                <strong className="num">{act.kind === "walking" && act.status === "incomplete" ? "—" : `+${act.overallPointsContribution.toFixed(1)}`}</strong>
                 <ChevronRight size={16} style={{ color: "var(--muted)" }} />
               </div>
             </button>

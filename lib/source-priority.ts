@@ -96,6 +96,10 @@ export function pickSourceRow<T extends { source: string }>(
     .sort((a, b) => sourceRankIndex(a.source, order) - sourceRankIndex(b.source, order))[0] ?? null;
 }
 
+export function pickStepSource<T extends { source: string; steps?: number | null }>(rows: readonly T[], preference?: SourcePreference) {
+  return pickSourceRow(rows, preference, DEFAULT_ENERGY_PRIORITY, (row) => row.steps != null);
+}
+
 function sourceRankIndex(source: string, order: string[]): number {
   const idx = order.indexOf(source);
   return idx >= 0 ? idx : order.length + 1;

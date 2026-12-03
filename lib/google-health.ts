@@ -1217,6 +1217,23 @@ export async function fetchStepIntervals(
   return [...merged.values()];
 }
 
+function confirmedDailySteps(intervals: ParsedStepInterval[], timezone: string) {
+  const totals = new Map<string, number>();
+  const lastEnd = new Map<string, string>();
+  const dayEnd = new Map<string, string>();
+  // Use only whole, disjoint intervals as a lower bound when the daily rollup is behind.
+  for (const interval of [...intervals].sort((a, b) => a.endTime.localeCompare(b.endTime))) {
+    const { day, startTime, endTime, steps } = interval;
+    if (steps <= 0 || startTime < (lastEnd.get(day) ?? "")) continue;
+    const end = dayEnd.get(day) ?? resolveLocalDayStart(addDays(day, 1), timezone).toISOString();
+    dayEnd.set(day, end);
+    if (endTime > end) continue;
+    lastEnd.set(day, endTime);
+    totals.set(day, (totals.get(day) ?? 0) + steps);
+  }
+  return totals;
+}
+
 async function fetchLatestHeightCm(grant: Tokens): Promise<number | null> {
   if (!grant.scopes.includes(measurementsScope)) return null;
   try {
@@ -1687,6 +1704,11 @@ async function runSyncGoogle(db: AuthDatabase, userId: string, from: string, to:
       for (const [day, value] of res.rows) {
         recoveryReadings.set(day, { ...recoveryReadings.get(day), [res.field]: value });
       }
+    }
+
+    for (const [day, steps] of confirmedDailySteps(stepIntervalResult ?? [], tz)) {
+      const current = readings.get(day);
+      if (steps <= 250000 && steps > (current?.steps ?? 0)) readings.set(day, { ...current, steps });
     }
 
     const hrSamples = hrResult?.samples ?? [];

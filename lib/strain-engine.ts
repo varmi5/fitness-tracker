@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { distributeMuscleLoad, MUSCLE_GROUPS, resolveExerciseMuscles, type MuscleGroup, type MuscleMapping } from "./muscle-map";
 
-export const STRAIN_ALGORITHM_VERSION = "strain-v3.1-sources";
+export const STRAIN_ALGORITHM_VERSION = "strain-v3.2-steps";
 export const CARDIO_REFERENCE_C_RAW = 220;
 export const MUSCULAR_REFERENCE_M_RAW = 18;
 export const STRENGTH_CARDIO_FACTOR = 0.30;
@@ -371,8 +371,8 @@ export function computeWalkingContribution(
     };
   }
 
-  const excluded = Math.max(0, input.verifiedWorkoutSteps ?? 0);
-  const eligibleSteps = Math.max(0, input.totalSteps - excluded);
+  const excluded = Math.min(input.totalSteps, Math.max(0, input.verifiedWorkoutSteps ?? 0));
+  const eligibleSteps = input.totalSteps - excluded;
   const excessSteps = Math.max(0, eligibleSteps - settings.walkingStepThreshold);
   const divisor = WALKING_SENSITIVITY_DIVISOR[settings.walkingSensitivity];
   const rawPoints = excessSteps > 0 ? Math.min(settings.walkingMaxPoints, (settings.walkingMaxPoints * excessSteps) / divisor) : 0;
