@@ -13,6 +13,7 @@ import { AlertTriangle, ArrowDownToLine, Bug, ChevronDown, ChevronRight, Copy, F
 import { TwoWaySyncIcon } from "../components/icons";
 import { Button } from "../components/ui/button";
 import { authClient } from "../lib/auth-client";
+import { STEP_GOAL_TOLERANCE_PERCENT } from "../lib/consistency-calendar";
 import { displayUnit, displayValue, metrics, type Reading } from "../lib/metrics";
 import { type EnergySource, type TrackingMode } from "../lib/nutrition-model";
 import { CHATGPT_MCP_INSTRUCTIONS } from "../lib/onboarding";
@@ -33,6 +34,7 @@ interface SettingsViewProps {
   openNotifications?: boolean;
   openGoogle?: boolean;
   openPasskeys?: boolean;
+  openStepGoal?: boolean;
   today: string;
   day?: DailyNutritionView;
   pulse?: PulseInsightsView | null;
@@ -73,6 +75,7 @@ export function SettingsView({
   openNotifications,
   openGoogle,
   openPasskeys,
+  openStepGoal,
   today,
   day,
   pulse,
@@ -110,12 +113,16 @@ export function SettingsView({
 }: SettingsViewProps) {
   const notifications = useRef<HTMLDetailsElement>(null);
   const googlePanel = useRef<HTMLDetailsElement>(null);
+  const stepGoalInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (openNotifications) notifications.current?.scrollIntoView({ block: "start" });
   }, [openNotifications]);
   useEffect(() => {
     if (openGoogle) googlePanel.current?.scrollIntoView({ block: "start" });
   }, [openGoogle]);
+  useEffect(() => {
+    if (openStepGoal) stepGoalInput.current?.scrollIntoView({ block: "center" });
+  }, [openStepGoal]);
   const resolvedInitialMode: TrackingMode =
     settings.trackingMode ?? (settings.preferredEnergySource === "google" ? "fitbit" : "manual");
   const [targetCalories, setTargetCalories] = useState(String(settings.targetToday));
@@ -1024,9 +1031,10 @@ export function SettingsView({
       <SettingsDropdown
         id="strain-walking-settings"
         title="Training & Strain · Walking Contribution"
-        subtitle="Configure daily step threshold, walking sensitivity, max bonus & HR zones"
+        subtitle="Set your daily step goal, walking contribution and heart rate zones"
         badge={walkingEnabled ? "Walking enabled" : "Walking off"}
         badgeClass={walkingEnabled ? "teal-soft" : ""}
+        defaultOpen={openStepGoal}
       >
         <form
           style={{ display: "grid", gap: ".75rem" }}
@@ -1035,7 +1043,7 @@ export function SettingsView({
             if (!onSaveStrainSettings) return;
             await onSaveStrainSettings({
               walkingEnabled,
-              walkingStepThreshold: Math.max(0, Math.min(25000, Number(walkingStepThreshold) || 10500)),
+              walkingStepThreshold: Number(walkingStepThreshold),
               walkingSensitivity,
               walkingMaxPoints: Math.max(0, Math.min(15, Number(walkingMaxPoints) || 5)),
               maxHrBpm: maxHrBpm.trim() ? Number(maxHrBpm) : null,
@@ -1054,7 +1062,7 @@ export function SettingsView({
 
           <div className="field-grid">
             <label>
-              Daily Step Threshold ({Number(walkingStepThreshold || 0).toLocaleString()} steps)
+              Daily step goal ({Number(walkingStepThreshold || 0).toLocaleString("en-GB")} steps)
               <input
                 type="range"
                 min={0}
@@ -1064,13 +1072,16 @@ export function SettingsView({
                 onChange={(e) => setWalkingStepThreshold(e.target.value)}
               />
               <input
+                ref={stepGoalInput}
                 type="number"
                 min={0}
                 max={25000}
-                step={500}
+                step={1}
+                required
                 value={walkingStepThreshold}
                 onChange={(e) => setWalkingStepThreshold(e.target.value)}
-                aria-label="Daily step threshold"
+                aria-label="Daily step goal"
+                aria-describedby="step-goal-help"
               />
             </label>
 
@@ -1123,6 +1134,9 @@ export function SettingsView({
             </label>
           </div>
 
+          <p id="step-goal-help" className="muted" style={{ fontSize: ".78rem", margin: 0 }}>
+            Days up to {STEP_GOAL_TOLERANCE_PERCENT}% below your step goal still count as green in the Consistency Calendar.
+          </p>
           <p className="muted" style={{ fontSize: ".78rem", margin: 0 }}>
             Only non-workout steps above your daily threshold contribute (capped at {walkingMaxPoints || 5} pts). Steps recorded during logged workouts are excluded when interval data is available so exercise is never double-counted. If Max HR is blank, zones use an{" "}
             <strong>Age-based estimate (220 − age)</strong> or a 190 bpm default.
