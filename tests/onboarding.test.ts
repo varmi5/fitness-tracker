@@ -4,7 +4,7 @@ import { after, before, test } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { nutritionData } from "../lib/nutrition-data";
-import { ACTIVITY_LEVELS, buildChatGptTdeePrompt, estimateMifflinTdee } from "../lib/onboarding";
+import { ACTIVITY_LEVELS, buildChatGptTdeePrompt, buildMuseSetupPrompt, estimateMifflinTdee } from "../lib/onboarding";
 import { linkedWearableProviders } from "../lib/source-priority";
 import * as schema from "../lib/schema";
 
@@ -80,6 +80,14 @@ test("buildChatGptTdeePrompt formats user stats and wearable guidance cleanly", 
   assert.match(prompt, /steady fat loss/);
   assert.match(prompt, /Apple Watch 2250 kcal avg/);
   assert.match(prompt, /Manual TDEE/);
+});
+
+test("buildMuseSetupPrompt formats Meta Muse remote Streamable HTTP connector prompt", () => {
+  const prompt = buildMuseSetupPrompt("https://fitnesstrackr.co.uk/mcp");
+  assert.match(prompt, /remote streamable HTTP/);
+  assert.match(prompt, /https:\/\/fitnesstrackr\.co\.uk\/mcp/);
+  assert.match(prompt, /OAuth/);
+  assert.match(prompt, /fitness:read fitness:write offline_access/);
 });
 
 test("onboarding flag starts true for new users, persists completion per user, and resets cleanly", async () => {

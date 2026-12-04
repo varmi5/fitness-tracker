@@ -20,6 +20,18 @@ export const CHATGPT_MCP_INSTRUCTIONS = `When I upload a food photo:
 4. Only log when I ask, using log_meal with a unique idempotencyKey, and report the saved ID and database totals.
 5. For "add another spoon/item", call update_meal with appendItems instead of creating a duplicate meal.`;
 
+export const LLM_MCP_INSTRUCTIONS = CHATGPT_MCP_INSTRUCTIONS;
+
+export function buildMuseSetupPrompt(mcpUrl: string): string {
+  return [
+    "Create a custom connector for FitnessTrackr.",
+    "Transport: remote streamable HTTP",
+    `URL: ${mcpUrl}`,
+    "Auth: OAuth",
+    "Scopes: fitness:read fitness:write offline_access",
+  ].join("\n");
+}
+
 export function estimateMifflinTdee(input: {
   weightKg: number;
   heightCm: number;

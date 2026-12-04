@@ -1,5 +1,6 @@
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { mcpIdentity } from "../../lib/mcp-auth";
+import { allowedMcpClientOrigins } from "../../lib/mcp-config";
 import { fitnessMcp } from "../../lib/mcp-tools";
 import { authConfigured, getAuthConfig } from "../../lib/runtime";
 
@@ -12,7 +13,7 @@ async function handle(request: Request) {
   const origin = request.headers.get("origin");
   const config = getAuthConfig();
   const allowedOrigins = config.allowedOrigins ?? [new URL(config.baseURL).origin];
-  if (origin && ![...allowedOrigins, "https://chatgpt.com"].includes(origin)) {
+  if (origin && ![...allowedOrigins, ...allowedMcpClientOrigins].includes(origin)) {
     return new Response(null, { status: 403 });
   }
 

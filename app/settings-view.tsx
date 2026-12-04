@@ -16,7 +16,7 @@ import { authClient } from "../lib/auth-client";
 import { STEP_GOAL_TOLERANCE_PERCENT } from "../lib/consistency-calendar";
 import { displayUnit, displayValue, metrics, type Reading } from "../lib/metrics";
 import { type EnergySource, type TrackingMode } from "../lib/nutrition-model";
-import { CHATGPT_MCP_INSTRUCTIONS } from "../lib/onboarding";
+import { buildMuseSetupPrompt, LLM_MCP_INSTRUCTIONS } from "../lib/onboarding";
 import { formatSourceLabel } from "../lib/source-priority";
 import { OpenWearablesGuide } from "./open-wearables-guide";
 import {
@@ -140,6 +140,7 @@ export function SettingsView({
   const [primaryWorkoutSource, setPrimaryWorkoutSource] = useState(settings.primaryWorkoutSource ?? "auto");
   const [autoSyncEnabled, setAutoSyncEnabled] = useState(settings.autoSyncEnabled !== false);
   const [stepDayMode, setStepDayMode] = useState<"calendar" | "sleep">(settings.stepDayMode === "sleep" ? "sleep" : "calendar");
+  const [selectedLlm, setSelectedLlm] = useState<"chatgpt" | "muse">("chatgpt");
   const [owInvite, setOwInvite] = useState<{ code: string; expiresAt: string | null; apiUrl: string | null } | null>(null);
 
   const [walkingEnabled, setWalkingEnabled] = useState(strainSettings?.walkingEnabled ?? true);
@@ -1161,31 +1162,72 @@ export function SettingsView({
         <ReminderSettings />
       </SettingsDropdown>
 
-      {/* Private MCP / ChatGPT Connector */}
+      {/* Private MCP / AI Assistants (LLMs) */}
       <SettingsDropdown
-        title="FitnessTrackr · ChatGPT Server"
-        subtitle="OAuth 2.1 protected Streamable HTTP endpoint for photo meal logging"
+        title="AI Assistants · LLMs (MCP)"
+        subtitle="Connect ChatGPT, Meta Muse, or compatible OAuth 2.1 MCP assistants"
         badge={mcpEnabled ? "Enabled" : "Disabled"}
         badgeClass={mcpEnabled ? "accent-soft" : ""}
       >
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: ".65rem", minWidth: 0 }}>
+          <div className="button-row" role="tablist" aria-label="Choose AI assistant">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={selectedLlm === "chatgpt"}
+              className={selectedLlm === "chatgpt" ? "compact" : "secondary compact"}
+              onClick={() => setSelectedLlm("chatgpt")}
+            >
+              ChatGPT
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={selectedLlm === "muse"}
+              className={selectedLlm === "muse" ? "compact" : "secondary compact"}
+              onClick={() => setSelectedLlm("muse")}
+            >
+              Meta Muse
+            </button>
+          </div>
           <div className="mono-box">{mcpUrl}</div>
+          {selectedLlm === "chatgpt" ? (
+            <details style={{ minWidth: 0 }}>
+              <summary>Connect on ChatGPT web first, then use on your phone</summary>
+              <p style={{ marginTop: ".45rem" }}><a href="/connect" target="_blank" rel="noreferrer">Open the connection guide and plugin download</a></p>
+              <ol className="connector-steps">
+                <li><a href="https://chatgpt.com/plugins" target="_blank" rel="noreferrer">Use this link to open ChatGPT on the web and add FitnessTrackr</a>. Select +, then Add custom MCP server.</li>
+                <li>Use the connection URL here: <code>{mcpUrl}</code>. Choose OAuth with automatic client registration, then create the plugin.</li>
+                <li>Sign in to FitnessTrackr and approve the read and meal logging permissions.</li>
+                <li>After connecting on the web, open the ChatGPT phone app with the same account. Enable FitnessTrackr in a new chat.</li>
+                <li>Upload a meal photo and ask “Estimate this meal, then log it.” Check that the reply includes a saved meal ID.</li>
+              </ol>
+              <p className="search-hint">Custom MCP setup is done on the web. Plugin availability on mobile depends on your account and workspace. If this endpoint is disabled, it must be enabled before connecting.</p>
+              <a href="https://learn.chatgpt.com/docs/plugins" target="_blank" rel="noreferrer">ChatGPT plugin instructions</a>
+            </details>
+          ) : (
+            <details open style={{ minWidth: 0 }}>
+              <summary>Connect Meta Muse using Custom Connector or Muse Platform</summary>
+              <p style={{ marginTop: ".45rem" }}><a href="/connect" target="_blank" rel="noreferrer">Open the AI assistant connection guide</a> · <a href="https://ai.meta.com/muse/" target="_blank" rel="noreferrer">Meta Muse</a></p>
+              <ol className="connector-steps">
+                <li>
+                  <strong>Option A (Fastest — via Muse chat):</strong> Open <a href="https://ai.meta.com/muse/" target="_blank" rel="noreferrer">Meta Muse</a>, copy the setup prompt below, and paste it into a chat to create a remote Streamable HTTP connector.
+                </li>
+                <li>
+                  <strong>Option B (Via Muse Settings):</strong> Open Muse → <strong>Settings → Connectors → Add custom connector</strong>, enter <code>{mcpUrl}</code>, and choose <strong>OAuth</strong>.
+                </li>
+                <li>Sign in to FitnessTrackr and approve permissions (<code>fitness:read</code>, <code>fitness:write</code>, <code>offline_access</code>).</li>
+                <li>Try asking “What have I eaten today?” or upload a meal photo and ask “Estimate this meal, then log it.”</li>
+              </ol>
+              <pre className="prompt-preview-box" style={{ marginTop: ".5rem" }}>{buildMuseSetupPrompt(mcpUrl)}</pre>
+              <p className="search-hint" style={{ marginTop: ".45rem" }}>
+                Want to publish to the public Meta Muse directory? Submit this same MCP URL via the <a href="https://platform.muse.ai" target="_blank" rel="noreferrer">Muse Connector Platform</a> (Meta’s test and production OAuth callbacks are already enabled).
+              </p>
+            </details>
+          )}
           <details style={{ minWidth: 0 }}>
-            <summary>Connect on ChatGPT web first, then use on your phone</summary>
-            <p style={{ marginTop: ".45rem" }}><a href="/connect" target="_blank" rel="noreferrer">Open the connection guide and plugin download</a></p>
-            <ol className="connector-steps">
-              <li><a href="https://chatgpt.com/plugins" target="_blank" rel="noreferrer">Use this link to open ChatGPT on the web and add FitnessTrackr</a>. Select +, then Add custom MCP server.</li>
-              <li>Use the connection URL here: <code>{mcpUrl}</code>. Choose OAuth with automatic client registration, then create the plugin.</li>
-              <li>Sign in to FitnessTrackr and approve the read and meal logging permissions.</li>
-              <li>After connecting on the web, open the ChatGPT phone app with the same account. Enable FitnessTrackr in a new chat.</li>
-              <li>Upload a meal photo and ask “Estimate this meal, then log it.” Check that the reply includes a saved meal ID.</li>
-            </ol>
-            <p className="search-hint">Custom MCP setup is done on the web. Plugin availability on mobile depends on your account and workspace. If this endpoint is disabled, it must be enabled before connecting.</p>
-            <a href="https://learn.chatgpt.com/docs/plugins" target="_blank" rel="noreferrer">ChatGPT plugin instructions</a>
-          </details>
-          <details style={{ minWidth: 0 }}>
-            <summary>View ChatGPT meal-logging instructions</summary>
-            <pre className="prompt-preview-box" style={{ marginTop: ".5rem" }}>{CHATGPT_MCP_INSTRUCTIONS}</pre>
+            <summary>View AI meal-logging instructions</summary>
+            <pre className="prompt-preview-box" style={{ marginTop: ".5rem" }}>{LLM_MCP_INSTRUCTIONS}</pre>
           </details>
           <div className="button-row">
             <button
@@ -1198,22 +1240,34 @@ export function SettingsView({
             >
               <Copy size={14} /> Copy MCP URL
             </button>
+            {selectedLlm === "muse" && (
+              <button
+                type="button"
+                className="secondary compact"
+                onClick={async () => {
+                  try { await navigator.clipboard.writeText(buildMuseSetupPrompt(mcpUrl)); onMessage("Meta Muse setup prompt copied."); }
+                  catch { onMessage("Copy was blocked. Copy the prompt box above manually."); }
+                }}
+              >
+                <Copy size={14} /> Copy Muse setup prompt
+              </button>
+            )}
             <button
               type="button"
               className="secondary compact"
               onClick={async () => {
-                try { await navigator.clipboard.writeText(CHATGPT_MCP_INSTRUCTIONS); onMessage("ChatGPT instructions copied."); }
+                try { await navigator.clipboard.writeText(LLM_MCP_INSTRUCTIONS); onMessage("Meal-logging instructions copied."); }
                 catch { onMessage("Copy was blocked. Open instructions above to copy manually."); }
               }}
             >
-              <Copy size={14} /> Copy ChatGPT instructions
+              <Copy size={14} /> Copy meal-logging instructions
             </button>
             <button
               type="button"
               className="danger compact"
               disabled={busy}
               onClick={() => {
-                if (window.confirm("Revoke all active ChatGPT / MCP tokens and consents?")) {
+                if (window.confirm("Revoke all active AI assistant (ChatGPT / Meta Muse / MCP) tokens and consents?")) {
                   void onNutritionAction({ action: "revoke-mcp" }, "All MCP tokens and consents revoked.");
                 }
               }}

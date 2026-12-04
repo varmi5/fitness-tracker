@@ -158,10 +158,17 @@ test("AES-256-GCM seal/unseal enforces user AAD binding", () => {
   assert.throws(() => unseal(cipher, "user-B", keyHex));
 });
 
-test("MCP OAuth redirect URI validation accepts ChatGPT and loopback Codex callbacks only", () => {
+test("MCP OAuth redirect URI validation accepts ChatGPT, Meta Muse, and loopback callbacks only", () => {
   assert.equal(allowedMcpCallback("https://chatgpt.com/connector_platform_oauth_redirect"), true);
   assert.equal(allowedMcpCallback("https://chatgpt.com/connector/oauth/abc-123"), true);
+  assert.equal(allowedMcpCallback("https://agent.meta.ai/api/hatch/oauth/callback"), true);
+  assert.equal(allowedMcpCallback("https://muse.ai/api/hatch/oauth/callback"), true);
+  assert.equal(allowedMcpCallback("https://meta.ai/api/hatch/oauth/callback"), true);
+  assert.equal(allowedMcpCallback("https://www.meta.ai/api/hatch/oauth/callback"), true);
+  assert.equal(allowedMcpCallback("https://platform.muse.ai/oauth/credential-test/callback"), true);
   assert.equal(allowedMcpCallback("http://127.0.0.1:51234/callback"), true);
+  assert.equal(allowedMcpCallback("https://agent.meta.ai/other"), false);
+  assert.equal(allowedMcpCallback("https://platform.muse.ai/evil"), false);
   assert.equal(allowedMcpCallback("https://evil.example.com/callback"), false);
   assert.equal(allowedMcpCallback("https://chatgpt.com/connector_platform_oauth_redirect#frag"), false);
 });

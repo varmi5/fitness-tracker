@@ -177,7 +177,7 @@ export function QuickLogModal({
               <button type="button" onClick={() => launch(() => onOpenMealComposer())}><span><Search size={25} /></span>Search food</button>
               <button type="button" onClick={() => setTab("meal")}><span><History size={25} /></span>Recent foods</button>
               <button type="button" onClick={() => launch(() => onOpenMealComposer({ openBarcode: true }))}><span><Camera size={25} /></span>Scan food</button>
-              <button type="button" className={`mcp-connection ${mcpConnected === true ? "is-connected" : mcpConnected === false ? "is-disconnected" : ""}`} onClick={() => launch(onOpenSettings)}><span><Sparkles size={25} /></span>{mcpConnected === true ? "ChatGPT authorised" : mcpConnected === false ? "Connect ChatGPT" : "ChatGPT Settings"}</button>
+              <button type="button" className={`mcp-connection ${mcpConnected === true ? "is-connected" : mcpConnected === false ? "is-disconnected" : ""}`} onClick={() => launch(onOpenSettings)}><span><Sparkles size={25} /></span>{mcpConnected === true ? "AI assistant authorised" : mcpConnected === false ? "Connect AI (LLMs)" : "AI Assistants · Settings"}</button>
               <button type="button" onClick={() => setTab("workout")}><span><Dumbbell size={25} /></span>Workout</button>
               <button type="button" onClick={() => setTab("body")}><span><Scale size={25} /></span>Body</button>
             </div>}
@@ -219,7 +219,7 @@ export function QuickLogModal({
                   className={`secondary compact mcp-connection ${mcpConnected === true ? "is-connected" : mcpConnected === false ? "is-disconnected" : ""}`}
                   onClick={() => launch(onOpenSettings)}
                 >
-                  <Sparkles size={14} /> {mcpConnected === true ? "ChatGPT authorised" : mcpConnected === false ? "Connect ChatGPT · Settings" : "ChatGPT · Check in Settings"}
+                  <Sparkles size={14} /> {mcpConnected === true ? "AI assistant authorised" : mcpConnected === false ? "Connect AI (LLMs) · Settings" : "AI Assistants · Check in Settings"}
                 </button>
               </div>
 

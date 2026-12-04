@@ -120,7 +120,7 @@ export default async function Support({ searchParams }: {
 
       <footer className="support-footer">
         {viewer && supportEmail && <a href={`mailto:${supportEmail}?subject=FitnessTrackr%20support`}>Email support</a>}
-        <a href="/connect">Connect ChatGPT</a>
+        <a href="/connect">Connect AI (LLMs)</a>
         <a href="/privacy">Privacy</a>
         <a href="/terms">Terms</a>
       </footer>

@@ -145,7 +145,7 @@ try {
     assert.ok(fabBox && navBox && fabBox.x >= navBox.x && fabBox.x + fabBox.width <= navBox.x + navBox.width + 2);
     assert.ok(fabBox.y >= navBox.y - 2 && fabBox.y + fabBox.height <= navBox.y + navBox.height + 2);
     await fab.click();
-    const mcpButton = page.getByRole("button", { name: "Connect ChatGPT", exact: true });
+    const mcpButton = page.getByRole("button", { name: "Connect AI (LLMs)", exact: true });
     await mcpButton.waitFor();
     assert.ok((await mcpButton.getAttribute("class")).includes("is-disconnected"));
     await page.getByRole("button", { name: "Search food", exact: true }).click();
