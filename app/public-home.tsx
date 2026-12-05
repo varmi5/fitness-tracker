@@ -1,6 +1,17 @@
 import Link from "next/link";
-import { ArrowDown, ArrowDownUp, ArrowRight, ArrowUpRight, Bot, Dumbbell, HeartPulse, Smartphone, Utensils } from "lucide-react";
-import { McpBrandMark } from "../components/icons";
+import { ArrowDown, ArrowDownUp, ArrowRight, ArrowUpRight, Bot, Dumbbell, Utensils } from "lucide-react";
+import {
+  AppleHealthIcon,
+  ChatGptBrandIcon,
+  ClaudeBrandIcon,
+  FitbitBrandIcon,
+  GarminBrandIcon,
+  GeminiBrandIcon,
+  GoogleHealthBrandIcon,
+  HevyBrandIcon,
+  McpBrandMark,
+  MetaMuseBrandIcon,
+} from "../components/icons";
 import { ExampleGallery } from "./example-gallery";
 import styles from "./public-home.module.css";
 
@@ -21,7 +32,7 @@ export function PublicHome({ signup }: { signup: boolean }) {
           <div className={styles.heroCopy}>
             <h1 id="welcome-title">Track your food, training <span>and recovery.</span></h1>
             <p>
-              Log meals from a message or photo in ChatGPT, Claude, Gemini, or Meta. Sync your Hevy workouts and wearable data alongside them, or just track food and phone steps.
+              Log meals from a message or photo in ChatGPT, Claude, Gemini, or Meta Muse. Sync your Hevy workouts and wearable data alongside them, or just track food and phone steps.
             </p>
             <div className={styles.heroActions}>
               <Link href={signup ? "/setup" : "/sign-in"} className={styles.primary}>
@@ -34,33 +45,41 @@ export function PublicHome({ signup }: { signup: boolean }) {
           <div
             className={styles.connectionMap}
             role="img"
-            aria-label="Google Health, Apple Health or Garmin, and Hevy connect to FitnessTrackr. ChatGPT, Claude, Gemini, and Meta can read data and log meals with your permission."
+            aria-label="Google Health, Fitbit, Apple Health or Garmin, and Hevy connect to FitnessTrackr. ChatGPT, Claude, Gemini, and Meta Muse can read data and log meals with your permission."
           >
             <div className={styles.mapSources} aria-hidden="true">
               <div>
-                <HeartPulse size={17} />
+                <span className={styles.iconPair}>
+                  <GoogleHealthBrandIcon size={18} />
+                  <FitbitBrandIcon size={18} />
+                </span>
                 <span>Google Health <small>Fitbit &amp; Android</small></span>
               </div>
               <div>
-                <Smartphone size={17} />
+                <span className={styles.iconPair}>
+                  <AppleHealthIcon size={18} />
+                  <GarminBrandIcon size={18} />
+                </span>
                 <span>Apple Health / Garmin <small>Companion &amp; Sync</small></span>
               </div>
               <div>
-                <Dumbbell size={17} />
+                <HevyBrandIcon size={20} />
                 <span>Hevy <small>Strength &amp; Muscle Map</small></span>
               </div>
             </div>
             <span className={styles.mapArrow} aria-hidden="true"><ArrowRight size={18} /></span>
             <div className={styles.mapDestinations} aria-hidden="true">
-              <div className={styles.mapFitness}>FitnessTrackr</div>
+              <div className={styles.mapFitness}>
+                <McpBrandMark size={20} /> FitnessTrackr
+              </div>
               <ArrowDownUp size={17} className={styles.mapExchange} />
               <div className={styles.mapAiCard}>
-                <span className={styles.mapAiTitle}><Bot size={15} /> AI Assistants</span>
+                <span className={styles.mapAiTitle}><Bot size={14} /> AI Assistants</span>
                 <div className={styles.mapAiPills}>
-                  <span>ChatGPT</span>
-                  <span>Claude</span>
-                  <span>Gemini</span>
-                  <span>Meta</span>
+                  <span><ChatGptBrandIcon size={15} /> ChatGPT</span>
+                  <span><ClaudeBrandIcon size={15} /> Claude</span>
+                  <span><GeminiBrandIcon size={15} /> Gemini</span>
+                  <span><MetaMuseBrandIcon size={15} /> Meta Muse</span>
                 </div>
               </div>
             </div>
@@ -95,7 +114,13 @@ export function PublicHome({ signup }: { signup: boolean }) {
             <li>
               <Bot aria-hidden="true" />
               <h3>Connect your AI</h3>
-              <p>Link ChatGPT, Claude, Gemini, or Meta to log meals from messages or plate photos and review workouts, food, and recovery together.</p>
+              <p>Link ChatGPT, Claude, Gemini, or Meta Muse to log meals from messages or plate photos and review workouts, food, and recovery together.</p>
+              <div className={styles.stepBrandRow} aria-hidden="true">
+                <span className={styles.stepBrandBadge} title="ChatGPT"><ChatGptBrandIcon size={15} /></span>
+                <span className={styles.stepBrandBadge} title="Claude"><ClaudeBrandIcon size={15} /></span>
+                <span className={styles.stepBrandBadge} title="Gemini"><GeminiBrandIcon size={15} /></span>
+                <span className={styles.stepBrandBadge} title="Meta Muse"><MetaMuseBrandIcon size={15} /></span>
+              </div>
               <Link href="/connect">See setup steps <ArrowRight size={16} aria-hidden="true" /></Link>
             </li>
           </ol>

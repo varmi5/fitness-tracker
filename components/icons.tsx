@@ -348,3 +348,83 @@ export function ManualTdeeIcon({ size = 22, ...props }: IconProps) {
     </svg>
   );
 }
+
+export function GoogleHealthBrandIcon({ size = 20, ...props }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <rect x="2" y="2" width="20" height="20" rx="5.5" fill="#FFFFFF" stroke="rgba(15,23,42,0.08)" strokeWidth="1" />
+      <path d="M12 18.2s-5.8-3.8-5.8-7.9A3.45 3.45 0 0 1 12 7.8V18.2Z" fill="#EA4335" />
+      <path d="M12 18.2s5.8-3.8 5.8-7.9A3.45 3.45 0 0 0 12 7.8V18.2Z" fill="#4285F4" />
+      <path d="M7.6 11.7h2.4l1.1-2 1.7 3.8 1.1-1.8h2.5" stroke="#FFFFFF" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export function HevyBrandIcon({ size = 20, ...props }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <rect x="2" y="2" width="20" height="20" rx="5.5" fill="#0F172A" />
+      <path d="M7.2 7.5v9M16.8 7.5v9M7.2 12h9.6" stroke="#38BDF8" strokeWidth="2.4" strokeLinecap="round" />
+      <path d="M5.5 9.5v5M18.5 9.5v5" stroke="#FFFFFF" strokeWidth="1.9" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+export function ChatGptBrandIcon({ size = 18, ...props }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <circle cx="12" cy="12" r="10" fill="#10A37F" />
+      <path
+        d="M12 6.8a2.7 2.7 0 0 1 2.4 1.45 2.7 2.7 0 0 1 2.7 3.95 2.7 2.7 0 0 1-1.5 3.85 2.7 2.7 0 0 1-3.6 1.15 2.7 2.7 0 0 1-3.6-1.15 2.7 2.7 0 0 1-1.5-3.85A2.7 2.7 0 0 1 9.6 8.25 2.7 2.7 0 0 1 12 6.8Z"
+        stroke="#FFFFFF"
+        strokeWidth="1.55"
+        strokeLinejoin="round"
+      />
+      <circle cx="12" cy="12" r="2.1" stroke="#FFFFFF" strokeWidth="1.45" />
+    </svg>
+  );
+}
+
+export function ClaudeBrandIcon({ size = 18, ...props }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <circle cx="12" cy="12" r="10" fill="#D97757" />
+      <path
+        d="M12 5.8v12.4M6.6 8.9l10.8 6.2M17.4 8.9 6.6 15.1M8.2 6.8l7.6 10.4M15.8 6.8l-7.6 10.4"
+        stroke="#FFF7ED"
+        strokeWidth="1.65"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+export function GeminiBrandIcon({ size = 18, ...props }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <path
+        d="M12 2.5c1.1 5.1 4.4 8.4 9.5 9.5-5.1 1.1-8.4 4.4-9.5 9.5-1.1-5.1-4.4-8.4-9.5-9.5 5.1-1.1 8.4-4.4 9.5-9.5Z"
+        fill="#4F46E5"
+      />
+      <path
+        d="M12 5.2c.75 3.6 2.9 5.75 6.5 6.5-3.6.75-5.75 2.9-6.5 6.5-.75-3.6-2.9-5.75-6.5-6.5 3.6-.75 5.75-2.9 6.5-6.5Z"
+        fill="#38BDF8"
+        fillOpacity="0.45"
+      />
+    </svg>
+  );
+}
+
+export function MetaMuseBrandIcon({ size = 18, ...props }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <path
+        d="M7.2 16.4c-2 0-3.4-1.7-3.4-4.1 0-2.6 1.6-4.7 3.7-4.7 1.7 0 3 1.4 4.5 3.9 1.5-2.5 2.8-3.9 4.5-3.9 2.1 0 3.7 2.1 3.7 4.7 0 2.4-1.4 4.1-3.4 4.1-1.7 0-2.9-1.1-4.8-3.9-1.9 2.8-3.1 3.9-4.8 3.9Z"
+        stroke="#0081FB"
+        strokeWidth="2.35"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}

@@ -23,9 +23,9 @@ const examples = [
   {
     step: "03",
     title: "Tweak your routine",
-    description: "Pair FitnessTrackr with Hevy's official MCP so your AI can adapt workouts to the equipment at your gym and save updates back to Hevy.",
+    description: "Pair FitnessTrackr with Hevy's official MCP so your AI can adapt workouts around soreness or gym machines and save updates back to Hevy.",
     image: "/welcome/chatgpt-hevy-routine.webp",
-    alt: "A draft message in ChatGPT asks Hevy to adapt an upper-body workout to the equipment at the gym.",
+    alt: "A draft message in ChatGPT asks Hevy for knee recovery advice and to swap heavy squats in Lower A for knee-friendly machine exercises.",
   },
 ];
 

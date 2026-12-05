@@ -11,6 +11,7 @@
   --content: 1120px;
   --gutter: clamp(1rem, 4.5vw, 3rem);
   min-height: 100dvh;
+  overflow-x: clip;
   background:
     radial-gradient(circle at 12% 4%, rgba(99, 102, 241, 0.08), transparent 40%),
     radial-gradient(circle at 88% 10%, rgba(6, 182, 212, 0.07), transparent 36%),
@@ -86,7 +87,7 @@
 
 .hero {
   display: grid;
-  grid-template-columns: minmax(0, 1.06fr) minmax(0, .94fr);
+  grid-template-columns: minmax(0, 1.02fr) minmax(0, .98fr);
   min-height: 440px;
   overflow: hidden;
   border-radius: 28px;
@@ -156,17 +157,19 @@
   align-items: center;
   align-content: center;
   justify-self: stretch;
-  padding: 1.6rem clamp(1.25rem, 3.6vw, 2.8rem) 1.6rem .6rem;
+  min-width: 0;
+  padding: 1.6rem clamp(1.25rem, 3.2vw, 2.4rem) 1.6rem .5rem;
 }
 
 .mapSources {
   display: grid;
   gap: .62rem;
+  min-width: 0;
   padding-right: .68rem;
   border-right: 1px solid #a5a8ca;
 }
 
-.mapSources div,
+.mapSources > div,
 .mapFitness {
   display: flex;
   min-height: 52px;
@@ -174,19 +177,20 @@
   gap: .52rem;
   padding: .58rem .72rem;
   border-radius: .85rem;
-  font-size: clamp(.76rem, 1.05vw, .89rem);
+  font-size: clamp(.76rem, 1.02vw, .88rem);
   font-weight: 720;
   line-height: 1.2;
 }
 
-.mapSources div {
+.mapSources > div {
   position: relative;
+  min-width: 0;
   background: #e4e6ef;
   color: var(--ink);
   border: 1px solid rgba(255, 255, 255, 0.65);
 }
 
-.mapSources div::after {
+.mapSources > div::after {
   position: absolute;
   inset: 50% -.68rem auto auto;
   width: .68rem;
@@ -195,8 +199,13 @@
   content: "";
 }
 
-.mapSources svg { flex: 0 0 auto; color: var(--indigo-ink); }
-.mapSources div:first-child svg { color: #b45309; }
+.iconPair {
+  display: inline-flex;
+  align-items: center;
+  gap: .22rem;
+  flex-shrink: 0;
+}
+
 .mapSources small {
   display: block;
   margin-top: .16rem;
@@ -210,6 +219,7 @@
 .mapDestinations {
   display: grid;
   justify-items: stretch;
+  min-width: 0;
   padding-left: .4rem;
 }
 
@@ -228,8 +238,8 @@
 
 .mapAiCard {
   display: grid;
-  gap: .45rem;
-  padding: .68rem .72rem;
+  gap: .5rem;
+  padding: .7rem .72rem;
   border-radius: .95rem;
   background: #e4e6ef;
   border: 1px solid rgba(255, 255, 255, 0.72);
@@ -252,24 +262,46 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: .32rem;
+  gap: .34rem;
 }
 
 .mapAiPills span {
-  padding: .24rem .52rem;
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  padding: .26rem .55rem;
   border-radius: 999px;
   background: var(--panel);
   border: 1px solid var(--line);
-  font-size: .73rem;
+  font-size: .72rem;
   font-weight: 700;
   color: var(--ink);
 }
 
 .steps > li > svg { color: var(--indigo-ink); }
 
+.stepBrandRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .4rem;
+  margin-top: .7rem;
+}
+
+.stepBrandBadge {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: #e5e7f0;
+  border: 1px solid rgba(255, 255, 255, 0.75);
+}
+
 .gallery, .workflow {
   padding-block: clamp(2.5rem, 6vw, 4.35rem);
   scroll-margin-top: 1rem;
+  min-width: 0;
 }
 
 .sectionKicker {
@@ -300,8 +332,11 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(260px, 340px);
   align-items: center;
-  gap: clamp(1.4rem, 4vw, 3rem);
-  padding: clamp(1.2rem, 3vw, 2rem);
+  gap: clamp(1.25rem, 4vw, 3rem);
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  padding: clamp(1rem, 3vw, 2rem);
   border-radius: 26px;
   background: var(--panel);
   border: 1px solid rgba(255, 255, 255, 0.78);
@@ -310,27 +345,38 @@
 
 .exampleSelectorCol {
   display: grid;
-  gap: 1.15rem;
+  gap: 1.1rem;
   align-content: center;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .exampleTabs {
   display: grid;
   gap: .65rem;
+  min-width: 0;
+  max-width: 100%;
 }
 
+/* Override global `button` inline-flex + white-space: nowrap so descriptions wrap cleanly on narrow mobile screens */
 .exampleTab {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: start;
-  gap: .85rem;
+  justify-content: stretch;
+  gap: .8rem;
   width: 100%;
-  padding: .9rem 1rem;
+  min-width: 0;
+  max-width: 100%;
+  padding: .88rem .95rem;
   border-radius: 16px;
   border: 1px solid var(--line);
   background: #e7e9f1;
   color: var(--ink);
   text-align: left;
+  white-space: normal;
+  overflow-wrap: break-word;
+  font-weight: 400;
   transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
 }
 
@@ -365,24 +411,30 @@
 .exampleTabBody {
   display: grid;
   gap: .3rem;
+  min-width: 0;
+  white-space: normal;
 }
 
 .exampleTabBody strong {
-  font-size: 1.02rem;
+  font-size: 1rem;
   font-weight: 720;
   letter-spacing: -.02em;
+  line-height: 1.3;
+  white-space: normal;
 }
 
 .exampleTabBody span {
   color: var(--quiet);
-  font-size: .9rem;
-  line-height: 1.55;
+  font-size: .89rem;
+  line-height: 1.52;
+  white-space: normal;
 }
 
 .phoneStage {
   margin: 0;
   display: grid;
   justify-items: center;
+  min-width: 0;
 }
 
 .phoneFrame {
@@ -396,6 +448,7 @@
   background: #14151c;
   box-shadow: 0 22px 46px rgba(24, 28, 44, 0.24);
   touch-action: pan-y pinch-zoom;
+  white-space: normal;
   transition: transform 160ms ease;
 }
 
@@ -550,16 +603,32 @@
   .steps { grid-template-columns: 1fr; gap: 1rem; }
 }
 
+@media (max-width: 600px) {
+  .connectionMap {
+    grid-template-columns: 1fr;
+    gap: .55rem;
+    padding: 1rem 1.25rem 1.45rem;
+  }
+  .mapSources {
+    padding-right: 0;
+    border-right: 0;
+    border-bottom: 1px solid #a5a8ca;
+    padding-bottom: .65rem;
+  }
+  .mapSources > div::after { display: none; }
+  .mapArrow { transform: rotate(90deg); }
+  .mapDestinations { padding-left: 0; }
+}
+
 @media (max-width: 700px) {
   .header { min-height: 64px; }
   .nav a:not(.signIn) { display: none; }
-  .hero h1 { font-size: clamp(2.55rem, 10vw, 3.45rem); }
+  .hero h1 { font-size: clamp(2.45rem, 10vw, 3.35rem); }
   .heroCopy > p { margin-block: .85rem 1.15rem; }
   .heroActions { gap: .45rem; }
   .heroActions a { min-height: 46px; padding-inline: .9rem; font-size: .86rem; }
-  .connectionMap { width: 100%; }
-  .mapSources div, .mapFitness { min-height: 46px; font-size: .76rem; }
-  .phoneFrame { width: min(100%, 268px); }
+  .mapSources > div, .mapFitness { min-height: 46px; font-size: .8rem; }
+  .phoneFrame { width: min(100%, 272px); }
   .footer { flex-wrap: wrap; gap: 0 1rem; padding-block: .65rem; }
   .footer nav { flex-wrap: wrap; gap: .25rem 1rem; }
 }
