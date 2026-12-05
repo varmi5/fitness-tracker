@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowDownUp, ArrowRight, ArrowUpRight, Bot, Dumbbell, Plug, Utensils } from "lucide-react";
+import { ArrowDownUp, ArrowRight, ArrowUpRight, Bot, CheckCircle2, Code2, Dumbbell, Plug, Utensils } from "lucide-react";
 import {
   AppleHealthIcon,
   ChatGptBrandIcon,
@@ -33,7 +33,20 @@ export function PublicHome({ signup }: { signup: boolean }) {
             <span className={styles.heroBadge}>
               <Plug size={13} aria-hidden="true" /> Live AI Connector · ChatGPT, Claude, Gemini &amp; Meta Muse
             </span>
-            <h1 id="welcome-title">Track your food, training <span>and recovery.</span></h1>
+            <h1 id="welcome-title">Use your existing AI to track your food, training <span>and recovery.</span></h1>
+            <div className={styles.heroMetaRow}>
+              <span className={`${styles.heroMetaPill} ${styles.heroMetaFree}`}>
+                <CheckCircle2 size={14} aria-hidden="true" /> Free to use
+              </span>
+              <a
+                className={styles.heroMetaPill}
+                href={process.env.NEXT_PUBLIC_REPO_URL?.trim() || "https://github.com/varmi5/fitness-tracker"}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <Code2 size={14} aria-hidden="true" /> Open source · Self-hostable <ArrowUpRight size={13} aria-hidden="true" />
+              </a>
+            </div>
             <p>
               Log meals from a message or photo in ChatGPT, Claude, Gemini, or Meta Muse. Sync your Hevy workouts and wearable data alongside them, or just track food and phone steps.
             </p>
