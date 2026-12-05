@@ -1549,6 +1549,8 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
             tracker={tracker}
             google={google}
             settings={settings}
+            hevyConnected={Boolean(hevy?.connected || (hevy?.workoutCount ?? 0) > 0)}
+            stepGoal={strainSettings?.walkingStepThreshold ?? 10000}
             strain={homeStrain}
             recoveryInsights={homeRecovery}
             pulseInsights={pulseInsights}
@@ -1585,6 +1587,8 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
             hevy={hevy}
             google={google}
             openWearables={openWearables}
+            wearableProfile={settings.wearableProfile ?? "full"}
+            phoneStepsEnabled={Boolean(settings.phoneStepsEnabled)}
             theme="light"
             busy={busy}
             loading={trainingLoading}

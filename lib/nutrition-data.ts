@@ -39,6 +39,7 @@ import {
   type SleepRecord,
   type StepDayMode,
   type TrackingMode,
+  type WearableProfile,
   type WorkoutRecord,
 } from "./nutrition-model";
 import {
@@ -303,6 +304,9 @@ export function nutritionData(db: AuthDatabase, userId: string) {
     const autoSyncEnabled = pref?.autoSyncEnabled ?? true;
     const stepDayMode: StepDayMode = pref?.stepDayMode === "sleep" ? "sleep" : "calendar";
     const mealPhotosEnabled = Boolean(pref?.mealPhotosEnabled);
+    const wearableProfile: WearableProfile =
+      pref?.wearableProfile === "daytime" || pref?.wearableProfile === "none" ? pref.wearableProfile : "full";
+    const phoneStepsEnabled = Boolean(pref?.phoneStepsEnabled);
     const needsOnboarding = !onboardingCompletedAt && !hasGoogleConnected && !hasOpenWearablesConnected && targets.length === 0;
     return {
       timezone: pref?.timezone ?? DEFAULT_TIMEZONE,
@@ -319,6 +323,8 @@ export function nutritionData(db: AuthDatabase, userId: string) {
       autoSyncEnabled,
       stepDayMode,
       mealPhotosEnabled,
+      wearableProfile,
+      phoneStepsEnabled,
       sleepGoals: sleepGoals.map(g => ({ effectiveFrom: g.effectiveFrom, goalMinutes: g.goalMinutes })),
       sleepGoalMinutes: sleepGoals.find(g => g.effectiveFrom <= localDay(new Date(), pref?.timezone ?? DEFAULT_TIMEZONE))?.goalMinutes ?? 480,
       targets: targets.map((t) => ({ id: t.id, effectiveFrom: t.effectiveFrom, calories: t.calories, proteinG: t.proteinG, carbsG: t.carbsG, fatG: t.fatG, fibreG: t.fibreG })),
@@ -342,6 +348,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
     sourceSettings: SourceSettings = {},
     day?: string,
     manualTdees: { effectiveFrom: string; totalKcal: number }[] = [],
+    phoneStepsEnabled = false,
   ): { energy: EnergyRecord | null; stepSource: EnergySource | null } {
     if (trackingMode === "manual") {
       const choices = [preferred === "apple" ? bySource.apple : undefined, bySource.manual];
@@ -364,8 +371,13 @@ export function nutritionData(db: AuthDatabase, userId: string) {
           };
         }
       }
-      const steps = picked && isSourceVisible(sourceSettings.steps, picked.source) ? picked.steps : null;
-      return { energy: picked ? { ...picked, steps } : null, stepSource: steps == null ? null : picked?.source ?? null };
+      const phoneStepRow = phoneStepsEnabled
+        ? pickStepSource(Object.values(bySource).filter((r) => r.source !== "google"), sourceSettings.steps)
+        : null;
+      const steps = phoneStepRow?.steps ?? (picked && isSourceVisible(sourceSettings.steps, picked.source) ? picked.steps : null);
+      const stepSrc = phoneStepRow?.steps != null ? phoneStepRow.source : (steps == null ? null : picked?.source ?? null);
+      const base = picked ?? (phoneStepRow ? { ...phoneStepRow, totalKcal: null, activeKcal: null } : null);
+      return { energy: base ? { ...base, steps } : null, stepSource: stepSrc };
     }
     const rows = Object.values(bySource).filter((row) => row.source !== "manual" || !hasGoogleConnected || sourceSettings.energy != null);
     const energyPreference = metricPreference(sourceSettings, "energy", typeof primarySource === "string" ? primarySource : undefined);
@@ -514,6 +526,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
   ): Promise<{ activeDay: string; waitingForSleep: boolean }> {
     const sleepGated =
       prefs.trackingMode === "fitbit" &&
+      prefs.wearableProfile === "full" &&
       (prefs.hasGoogleConnected || prefs.hasOpenWearablesConnected) &&
       prefs.sleepRolloverEnabled;
     if (!sleepGated) {
@@ -606,7 +619,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
       sleepByDay.set(row.day, entry);
     }
     await applyStepWindowAdjustments([day], new Map([[day, energySources]]), sleepByDay, prefs);
-    const { energy, stepSource } = pickEnergy(energySources, prefs.preferredEnergySource, prefs.hasGoogleConnected, prefs.trackingMode, prefs.primaryRecoverySource, prefs.sourceSettings, day, prefs.manualTdees);
+    const { energy, stepSource } = pickEnergy(energySources, prefs.preferredEnergySource, prefs.hasGoogleConnected, prefs.trackingMode, prefs.primaryRecoverySource, prefs.sourceSettings, day, prefs.manualTdees, prefs.phoneStepsEnabled);
     const sleepSources = sleepByDay.get(day) ?? {};
     const sleep = pickSleep(sleepSources, prefs.trackingMode, metricPreference(prefs.sourceSettings, "sleep", prefs.primaryRecoverySource));
 
@@ -1174,6 +1187,8 @@ export function nutritionData(db: AuthDatabase, userId: string) {
       autoSyncEnabled: prefs.autoSyncEnabled,
       stepDayMode: prefs.stepDayMode,
       mealPhotosEnabled: prefs.mealPhotosEnabled,
+      wearableProfile: prefs.wearableProfile,
+      phoneStepsEnabled: prefs.phoneStepsEnabled,
       targetToday: resolveTargetForDay(prefs.targets, today),
       macroTargets: resolveMacroTargets(prefs.targets, today),
       targets: prefs.targets,
@@ -1224,6 +1239,8 @@ export function nutritionData(db: AuthDatabase, userId: string) {
     const autoSyncEnabled = input.autoSyncEnabled ?? existing.autoSyncEnabled;
     const stepDayMode = input.stepDayMode ?? existing.stepDayMode;
     const mealPhotosEnabled = input.mealPhotosEnabled ?? existing.mealPhotosEnabled;
+    const wearableProfile = input.wearableProfile ?? existing.wearableProfile;
+    const phoneStepsEnabled = input.phoneStepsEnabled ?? existing.phoneStepsEnabled;
     const onboardingCompletedAt =
       input.onboardingCompleted === true
         ? new Date()
@@ -1248,6 +1265,8 @@ export function nutritionData(db: AuthDatabase, userId: string) {
       autoSyncEnabled,
       stepDayMode,
       mealPhotosEnabled,
+      wearableProfile,
+      phoneStepsEnabled,
     }).onConflictDoUpdate({
       target: nutritionPreference.userId,
       set: {
@@ -1264,6 +1283,8 @@ export function nutritionData(db: AuthDatabase, userId: string) {
         autoSyncEnabled,
         stepDayMode,
         mealPhotosEnabled,
+        wearableProfile,
+        phoneStepsEnabled,
       },
     });
     if (
@@ -1515,6 +1536,8 @@ export function nutritionData(db: AuthDatabase, userId: string) {
           bulkMode: Boolean(rawPref.bulkMode),
           stepDayMode: rawPref.stepDayMode === "sleep" ? "sleep" : "calendar",
           mealPhotosEnabled: Boolean(rawPref.mealPhotosEnabled),
+          wearableProfile: rawPref.wearableProfile === "daytime" || rawPref.wearableProfile === "none" ? rawPref.wearableProfile : ("full" as WearableProfile),
+          phoneStepsEnabled: Boolean(rawPref.phoneStepsEnabled),
         }
       : {
           timezone: DEFAULT_TIMEZONE,
@@ -1525,6 +1548,8 @@ export function nutritionData(db: AuthDatabase, userId: string) {
           bulkMode: false,
           stepDayMode: "calendar" as StepDayMode,
           mealPhotosEnabled: false,
+          wearableProfile: "full" as WearableProfile,
+          phoneStepsEnabled: false,
         };
     return {
       preferences: normalizedPreferences,
@@ -1775,7 +1800,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
     }
 
     const { activeDay, waitingForSleep } = await resolveSleepGatedActiveDay(calendarToday, prefs);
-    const showSleep = prefs.trackingMode === "fitbit";
+    const showSleep = prefs.trackingMode === "fitbit" && prefs.wearableProfile === "full";
 
     const calendarDays = dayRange(from, calendarToday);
     await applyStepWindowAdjustments(calendarDays, energyByDay, sleepByDay, prefs);
@@ -1881,6 +1906,8 @@ export function nutritionData(db: AuthDatabase, userId: string) {
       autoSyncEnabled: prefs.autoSyncEnabled,
       stepDayMode: prefs.stepDayMode,
       mealPhotosEnabled: prefs.mealPhotosEnabled,
+      wearableProfile: prefs.wearableProfile,
+      phoneStepsEnabled: prefs.phoneStepsEnabled,
       targetToday: resolveTargetForDay(prefs.targets, calendarToday),
       macroTargets: resolveMacroTargets(prefs.targets, calendarToday),
       targets: prefs.targets,
@@ -1930,7 +1957,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
     const now = options.now ?? new Date();
     const calendarToday = options.calendarToday ?? localDay(now, tz);
     const { activeDay, waitingForSleep } = await resolveSleepGatedActiveDay(calendarToday, prefs, now, tz);
-    const showSleep = prefs.trackingMode === "fitbit";
+    const showSleep = prefs.trackingMode === "fitbit" && prefs.wearableProfile === "full";
     return {
       calendarToday,
       activeDay,
@@ -1947,7 +1974,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
         'items', (SELECT count(*)::int FROM meal_item WHERE user_id = ${userId}),
         'savedFoods', (SELECT json_build_object('n', count(*)::int, 'm', max(updated_at)::text) FROM saved_food WHERE user_id = ${userId}),
         'targets', (SELECT json_build_object('n', count(*)::int, 'cal', coalesce(sum(calories), 0)::text, 'pro', coalesce(sum(protein_g), 0)::text, 'fib', coalesce(sum(fibre_g), 0)::text, 'm', max(created_at)::text) FROM calorie_target WHERE user_id = ${userId}),
-        'prefs', (SELECT json_build_object('tz', timezone, 'tm', tracking_mode, 'src', preferred_energy_source, 'g', google_two_way_sync, 'sr', sleep_rollover_enabled, 'bm', bulk_mode, 'sdm', step_day_mode) FROM nutrition_preference WHERE user_id = ${userId} LIMIT 1),
+        'prefs', (SELECT json_build_object('tz', timezone, 'tm', tracking_mode, 'src', preferred_energy_source, 'g', google_two_way_sync, 'sr', sleep_rollover_enabled, 'bm', bulk_mode, 'sdm', step_day_mode, 'wp', wearable_profile, 'ps', phone_steps_enabled) FROM nutrition_preference WHERE user_id = ${userId} LIMIT 1),
         'energy', (SELECT json_build_object('n', count(*)::int, 'm', max(synced_at)::text) FROM daily_energy WHERE user_id = ${userId}),
         'sleep', (SELECT json_build_object('n', count(*)::int, 'd', max(day)::text, 'm', max(synced_at)::text) FROM daily_sleep WHERE user_id = ${userId}),
         'recovery', (SELECT json_build_object('n', count(*)::int, 'd', max(day)::text, 'm', max(synced_at)::text) FROM daily_recovery WHERE user_id = ${userId}),

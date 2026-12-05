@@ -83,7 +83,9 @@ export function MeasurementsView({
   }, [page]);
 
   const isFitbitMode =
-    (nutritionSettings?.trackingMode ?? history30?.trackingMode ?? daily?.trackingMode) === "fitbit";
+    (nutritionSettings?.trackingMode ?? history30?.trackingMode ?? daily?.trackingMode) === "fitbit" &&
+    (nutritionSettings?.wearableProfile ?? "full") !== "none";
+  const showBiologicalAge = isFitbitMode && (nutritionSettings?.wearableProfile ?? "full") === "full";
   const recoveryRecords = [
     ...(daily?.recovery ? [daily.recovery] : []),
     ...[...(history30?.days ?? [])]
@@ -482,7 +484,7 @@ export function MeasurementsView({
       </button>
 
       {/* Biological Age & Healthspan Card (Body tab only) */}
-      {isFitbitMode && dayPulse && (
+      {showBiologicalAge && dayPulse && (
         <section className="card" style={{ display: "grid", gap: ".55rem" }} aria-label="Biological Age and Healthspan">
           <div className="split-row">
             <span className="eyebrow">Biological Age &amp; Healthspan</span>

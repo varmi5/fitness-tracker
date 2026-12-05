@@ -99,6 +99,8 @@ export const nutritionPreference = pgTable("nutrition_preference", {
   autoSyncEnabled: boolean("auto_sync_enabled").notNull().default(true),
   stepDayMode: text("step_day_mode").notNull().default("calendar"),
   mealPhotosEnabled: boolean("meal_photos_enabled").notNull().default(false),
+  wearableProfile: text("wearable_profile").notNull().default("full"),
+  phoneStepsEnabled: boolean("phone_steps_enabled").notNull().default(false),
 });
 
 export const calorieTarget = pgTable("calorie_target", {

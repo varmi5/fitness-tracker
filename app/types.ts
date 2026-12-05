@@ -8,14 +8,14 @@ import type {
   TrackingMode,
   WorkoutRecord,
 } from "../lib/nutrition-data";
-import type { EstimationMethod, StepDayMode } from "../lib/nutrition-model";
+import type { EstimationMethod, StepDayMode, WearableProfile } from "../lib/nutrition-model";
 import type { DailyStrainView } from "../lib/strain-data";
 import type { PulseInsightsView } from "../lib/pulse-data";
 import type { RecoveryInsightView } from "../lib/recovery-insights";
 import type { StrainSettings } from "../lib/strain-engine";
 import type { trackerData } from "../lib/tracker-data";
 
-export type { DailyStrainView, EnergyRecord, PulseInsightsView, RecoveryInsightView, RecoveryRecord, SleepRecord, StepDayMode, StrainSettings, TrackingMode, WorkoutRecord };
+export type { DailyStrainView, EnergyRecord, PulseInsightsView, RecoveryInsightView, RecoveryRecord, SleepRecord, StepDayMode, StrainSettings, TrackingMode, WearableProfile, WorkoutRecord };
 export type TrackerSnapshot = Awaited<ReturnType<ReturnType<typeof trackerData>["snapshot"]>>;
 export type NutritionSettings = Awaited<ReturnType<ReturnType<typeof nutritionData>["settings"]>> & {
   trackingMode: TrackingMode;
@@ -29,6 +29,8 @@ export type NutritionSettings = Awaited<ReturnType<ReturnType<typeof nutritionDa
   autoSyncEnabled?: boolean;
   stepDayMode?: StepDayMode;
   mealPhotosEnabled?: boolean;
+  wearableProfile?: WearableProfile;
+  phoneStepsEnabled?: boolean;
 };
 export type NutritionHistory = Awaited<ReturnType<ReturnType<typeof nutritionData>["history"]>>;
 export type HistoryDay = NutritionHistory["days"][number];

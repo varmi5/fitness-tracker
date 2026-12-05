@@ -104,6 +104,8 @@ export function OnboardingWizard({
     : settings.trackingMode === "fitbit" ? "fitbit" : "manual";
   const [sourceChoice, setSourceChoice] = useState<"apple" | "fitbit" | "other_wearable" | "manual">(defaultSource);
   const trackingMode: TrackingMode = sourceChoice === "manual" ? "manual" : "fitbit";
+  const [wearsToSleep, setWearsToSleep] = useState(settings.wearableProfile !== "daytime");
+  const [wantsPhoneSteps, setWantsPhoneSteps] = useState(Boolean(settings.phoneStepsEnabled));
   const [owInvite, setOwInvite] = useState<{ code: string; expiresAt: string | null; apiUrl: string | null } | null>(null);
   const [manualTdee, setManualTdee] = useState("");
   const [estWeight, setEstWeight] = useState("");
@@ -263,6 +265,7 @@ export function OnboardingWizard({
 
     setSaving(true);
     try {
+      const resolvedWearableProfile = sourceChoice === "manual" ? "none" : (wearsToSleep ? "full" : "daytime");
       const prefOk = await onNutritionAction(
         {
           action: "preferences",
@@ -270,6 +273,8 @@ export function OnboardingWizard({
             timezone: resolvedTimezone,
             trackingMode,
             preferredEnergySource: trackingMode === "fitbit" ? "google" : "manual",
+            wearableProfile: resolvedWearableProfile,
+            phoneStepsEnabled: sourceChoice === "manual" && wantsPhoneSteps,
             bulkMode,
             sleepGoalMinutes: sleepMins,
             sleepGoalEffectiveFrom: today,
@@ -529,14 +534,67 @@ export function OnboardingWizard({
                 />
                 {!openWearables?.available && (
                   <p style={{ fontSize: ".77rem", margin: 0 }}>
-                    Live sync isn’t configured on this host yet — you can continue manually for now.
+                    Live sync isn’t configured on this host yet. You can continue manually for now.
                   </p>
                 )}
               </div>
             )}
 
+            {sourceChoice !== "manual" && (
+              <div className="card" style={{ background: "var(--surface-soft)", display: "grid", gap: ".45rem" }}>
+                <strong style={{ fontSize: ".85rem" }}>Do you wear your watch while sleeping?</strong>
+                <div className="segments" role="group" aria-label="Wear watch while sleeping">
+                  <button type="button" aria-pressed={wearsToSleep} onClick={() => setWearsToSleep(true)}>
+                    Yes (Sleep &amp; Recovery)
+                  </button>
+                  <button type="button" aria-pressed={!wearsToSleep} onClick={() => setWearsToSleep(false)}>
+                    No (Daytime only)
+                  </button>
+                </div>
+                <ul className="settings-compact-bullets" style={{ margin: 0 }}>
+                  <li><strong>Yes:</strong> Shows full <strong>Strain, Recovery &amp; Sleep</strong> on Home and Training.</li>
+                  <li><strong>No:</strong> Shows <strong>Strain &amp; Steps</strong> only, hides Sleep/Recovery, and resets cleanly at midnight.</li>
+                </ul>
+              </div>
+            )}
+
             {sourceChoice === "manual" && (
               <div style={{ display: "grid", gap: ".8rem" }}>
+                <div className="card" style={{ background: "var(--surface-soft)", display: "grid", gap: ".5rem" }}>
+                  <strong style={{ fontSize: ".85rem" }}>Track daily steps from your phone?</strong>
+                  <div className="segments" role="group" aria-label="Track daily steps from your phone">
+                    <button type="button" aria-pressed={!wantsPhoneSteps} onClick={() => setWantsPhoneSteps(false)}>
+                      No (Food &amp; Body only)
+                    </button>
+                    <button type="button" aria-pressed={wantsPhoneSteps} onClick={() => setWantsPhoneSteps(true)}>
+                      Yes (Use phone steps)
+                    </button>
+                  </div>
+                  <ul className="settings-compact-bullets" style={{ margin: 0 }}>
+                    <li><strong>No:</strong> Simple <strong>Food, Macros, Weight &amp; Energy Balance</strong> with zero watch clutter (Hevy workouts still work if connected).</li>
+                    <li><strong>Yes:</strong> Syncs your pocket steps from <strong>iPhone or Android</strong> (no watch needed) so Home shows a <strong>Daily Steps</strong> ring.</li>
+                  </ul>
+                  {wantsPhoneSteps && openWearables?.available && !openWearables.connected && (
+                    <div style={{ marginTop: ".3rem" }}>
+                      <OpenWearablesGuide
+                        openWearables={openWearables}
+                        invite={owInvite}
+                        busy={saving || busy}
+                        initialPlatform="apple"
+                        onGenerateInvite={
+                          onCreateOpenWearablesInvite
+                            ? async (reset?: boolean) => {
+                                const invite = await onCreateOpenWearablesInvite(reset);
+                                if (invite) setOwInvite(invite);
+                              }
+                            : undefined
+                        }
+                        onMessage={onMessage}
+                      />
+                    </div>
+                  )}
+                </div>
+
                 <label>
                   Estimated Maintenance TDEE (kcal/day, optional)
                   <input

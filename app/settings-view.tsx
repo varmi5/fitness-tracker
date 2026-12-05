@@ -37,7 +37,7 @@ import { Button } from "../components/ui/button";
 import { authClient } from "../lib/auth-client";
 import { STEP_GOAL_TOLERANCE_PERCENT } from "../lib/consistency-calendar";
 import { displayUnit, displayValue, metrics, type Reading } from "../lib/metrics";
-import { type EnergySource, type TrackingMode } from "../lib/nutrition-model";
+import { type EnergySource, type TrackingMode, type WearableProfile } from "../lib/nutrition-model";
 import { buildClaudeCliCommand, buildGeminiCliCommand, buildMuseSetupPrompt, LLM_INSTRUCTION_PLACEMENT, LLM_MCP_INSTRUCTIONS } from "../lib/onboarding";
 import { formatSourceLabel } from "../lib/source-priority";
 import { OpenWearablesGuide } from "./open-wearables-guide";
@@ -228,8 +228,10 @@ export function SettingsView({
   const [autoSyncEnabled, setAutoSyncEnabled] = useState(settings.autoSyncEnabled !== false);
   const [stepDayMode, setStepDayMode] = useState<"calendar" | "sleep">(settings.stepDayMode === "sleep" ? "sleep" : "calendar");
   const [mealPhotosEnabled, setMealPhotosEnabled] = useState(Boolean(settings.mealPhotosEnabled));
+  const [wearableProfile, setWearableProfile] = useState<WearableProfile>(settings.wearableProfile ?? "full");
+  const [phoneStepsEnabled, setPhoneStepsEnabled] = useState(Boolean(settings.phoneStepsEnabled));
   const [goalTab, setGoalTab] = useState<"macros" | "sleep" | "steps" | "tdee" | "profile">(openStepGoal ? "steps" : "macros");
-  const [appTab, setAppTab] = useState<"wearables" | "google" | "hevy" | "mfp" | "garmin">("google");
+  const [appTab, setAppTab] = useState<"wearables" | "no_wearable" | "google" | "hevy" | "mfp" | "garmin">("google");
   const [accountTab, setAccountTab] = useState<"passkeys" | "password">(openPasskeys ? "passkeys" : "passkeys");
   const [selectedLlm, setSelectedLlm] = useState<"chatgpt" | "claude" | "gemini" | "muse">("chatgpt");
   const [owInvite, setOwInvite] = useState<{ code: string; expiresAt: string | null; apiUrl: string | null } | null>(null);
@@ -263,6 +265,8 @@ export function SettingsView({
     setAutoSyncEnabled(settings.autoSyncEnabled !== false);
     setStepDayMode(settings.stepDayMode === "sleep" ? "sleep" : "calendar");
     setMealPhotosEnabled(Boolean(settings.mealPhotosEnabled));
+    setWearableProfile(settings.wearableProfile ?? "full");
+    setPhoneStepsEnabled(Boolean(settings.phoneStepsEnabled));
     setTargetCalories(String(settings.targetToday));
     setSleepGoalHours(String((settings.sleepGoalMinutes ?? 480) / 60));
   }, [
@@ -277,6 +281,8 @@ export function SettingsView({
     settings.autoSyncEnabled,
     settings.stepDayMode,
     settings.mealPhotosEnabled,
+    settings.wearableProfile,
+    settings.phoneStepsEnabled,
     settings.targetToday,
   ]);
 
@@ -946,6 +952,10 @@ export function SettingsView({
             {openWearables?.connected && <span className="tab-dot" aria-hidden="true" />}
             Garmin / Apple / Android
           </button>
+          <button type="button" role="tab" aria-selected={appTab === "no_wearable"} onClick={() => setAppTab("no_wearable")}>
+            {wearableProfile === "none" && <span className="tab-dot" aria-hidden="true" />}
+            No Wearable
+          </button>
           <button type="button" role="tab" aria-selected={appTab === "hevy"} onClick={() => setAppTab("hevy")}>
             {hevy?.connected && <span className="tab-dot" aria-hidden="true" />}
             Hevy
@@ -1041,6 +1051,146 @@ export function SettingsView({
                   >
                     Disconnect Open Wearables
                   </button>
+                )}
+              </>
+            )}
+
+            <div style={{ display: "grid", gap: ".35rem", padding: ".6rem .75rem", borderRadius: ".65rem", border: "1px solid var(--border)", background: "var(--surface-soft)" }}>
+              <label className="check-row" style={{ margin: 0, fontWeight: 600 }}>
+                <input
+                  type="checkbox"
+                  checked={wearableProfile === "full"}
+                  disabled={busy}
+                  onChange={(e) => {
+                    const next: WearableProfile = e.target.checked ? "full" : "daytime";
+                    setWearableProfile(next);
+                    void onNutritionAction(
+                      { action: "preferences", data: { wearableProfile: next, phoneStepsEnabled: false } },
+                      next === "full" ? "Sleep & Recovery enabled for your watch." : "Set to daytime watch only (Sleep & Recovery hidden).",
+                    );
+                  }}
+                />
+                <span>I wear this watch while sleeping</span>
+              </label>
+              <ul className="settings-compact-bullets" style={{ margin: 0 }}>
+                <li><strong>Ticked:</strong> Shows full <strong>Strain, Recovery &amp; Sleep</strong> on Home and Training.</li>
+                <li><strong>Unticked (daytime only):</strong> Shows <strong>Strain &amp; Steps</strong> only, hides Sleep/Recovery, and resets at midnight.</li>
+              </ul>
+            </div>
+          </div>
+        )}
+
+        {appTab === "no_wearable" && (
+          <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: ".7rem", minWidth: 0 }}>
+            <div style={{ display: "grid", gap: ".35rem", padding: ".65rem .8rem", borderRadius: ".65rem", border: "1px solid var(--border)", background: "var(--surface-soft)" }}>
+              <label className="check-row" style={{ margin: 0, fontWeight: 600 }}>
+                <input
+                  type="checkbox"
+                  checked={wearableProfile === "none"}
+                  disabled={busy}
+                  onChange={(e) => {
+                    const isNone = e.target.checked;
+                    const nextProfile: WearableProfile = isNone ? "none" : "full";
+                    setWearableProfile(nextProfile);
+                    if (isNone) {
+                      setTrackingMode("manual");
+                      setPreferredSource("manual");
+                      void onNutritionAction(
+                        { action: "preferences", data: { wearableProfile: "none", trackingMode: "manual", preferredEnergySource: "manual" } },
+                        "Switched to No Wearable mode.",
+                      );
+                    } else {
+                      void onNutritionAction(
+                        { action: "preferences", data: { wearableProfile: "full", phoneStepsEnabled: false } },
+                        "Wearable features re-enabled.",
+                      );
+                    }
+                  }}
+                />
+                <span>I don&apos;t wear a fitness watch</span>
+              </label>
+              <ul className="settings-compact-bullets" style={{ margin: 0 }}>
+                <li>Hides empty <strong>Sleep, Recovery, Cardio Load, and locked watch prompts</strong> across the app.</li>
+                <li>Uses your <strong>Manual TDEE</strong> for Energy Balance and still shows <strong>Hevy lifting</strong> automatically if linked.</li>
+              </ul>
+            </div>
+
+            {wearableProfile === "none" && (
+              <>
+                <div style={{ display: "grid", gap: ".45rem" }}>
+                  <strong style={{ fontSize: ".84rem" }}>Use phone steps?</strong>
+                  <div className="segments" role="group" aria-label="Use phone steps">
+                    <button
+                      type="button"
+                      aria-pressed={!phoneStepsEnabled}
+                      disabled={busy}
+                      onClick={() => {
+                        setPhoneStepsEnabled(false);
+                        void onNutritionAction(
+                          { action: "preferences", data: { wearableProfile: "none", trackingMode: "manual", phoneStepsEnabled: false } },
+                          "Phone steps turned off (food & body mode).",
+                        );
+                      }}
+                    >
+                      No (Food &amp; Body only)
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={phoneStepsEnabled}
+                      disabled={busy}
+                      onClick={() => {
+                        setPhoneStepsEnabled(true);
+                        void onNutritionAction(
+                          { action: "preferences", data: { wearableProfile: "none", trackingMode: "manual", phoneStepsEnabled: true } },
+                          "Phone steps enabled.",
+                        );
+                      }}
+                    >
+                      Yes (Track phone steps)
+                    </button>
+                  </div>
+                  <ul className="settings-compact-bullets" style={{ margin: 0 }}>
+                    <li><strong>No:</strong> Keeps Home clean starting straight on <strong>Calories, Macros &amp; Weight</strong> (plus Hevy Strain if linked).</li>
+                    <li><strong>Yes:</strong> Shows a <strong>Daily Steps</strong> ring on Home &amp; Walking chart in Training using iPhone or Android steps (no watch needed).</li>
+                  </ul>
+                </div>
+
+                {phoneStepsEnabled && (
+                  <div style={{ display: "grid", gap: ".55rem", padding: ".7rem", borderRadius: ".7rem", border: "1px solid var(--border)", background: "var(--surface-soft)" }}>
+                    <div>
+                      <strong style={{ fontSize: ".85rem", display: "block" }}>Connect Phone Steps (no watch needed)</strong>
+                      <p className="search-hint" style={{ margin: ".15rem 0 0" }}>
+                        Links <strong>Apple Health (iPhone)</strong> or <strong>Health Connect (Android)</strong> to sync your pocket step count.
+                      </p>
+                    </div>
+                    {openWearables?.available ? (
+                      openWearables.connected ? (
+                        <div className="pill teal-soft" style={{ justifySelf: "start" }}>
+                          Phone steps linked · Last sync {fmtRelativeSync(openWearables.lastSync)}
+                        </div>
+                      ) : (
+                        <OpenWearablesGuide
+                          openWearables={openWearables}
+                          invite={owInvite}
+                          busy={busy}
+                          onGenerateInvite={
+                            onCreateOpenWearablesInvite
+                              ? async (reset?: boolean) => {
+                                  const invite = await onCreateOpenWearablesInvite(reset);
+                                  if (invite) setOwInvite(invite);
+                                }
+                              : undefined
+                          }
+                          onMessage={onMessage}
+                          formatExpiry={fmtRelativeSync}
+                        />
+                      )
+                    ) : (
+                      <p className="search-hint" style={{ margin: 0 }}>
+                        Open Wearables sync is unavailable on this server right now.
+                      </p>
+                    )}
+                  </div>
                 )}
               </>
             )}
@@ -1170,6 +1320,29 @@ export function SettingsView({
                 </div>
               </div>
             )}
+
+            <div style={{ display: "grid", gap: ".35rem", padding: ".6rem .75rem", borderRadius: ".65rem", border: "1px solid var(--border)", background: "var(--surface-soft)" }}>
+              <label className="check-row" style={{ margin: 0, fontWeight: 600 }}>
+                <input
+                  type="checkbox"
+                  checked={wearableProfile === "full"}
+                  disabled={busy}
+                  onChange={(e) => {
+                    const next: WearableProfile = e.target.checked ? "full" : "daytime";
+                    setWearableProfile(next);
+                    void onNutritionAction(
+                      { action: "preferences", data: { wearableProfile: next, phoneStepsEnabled: false } },
+                      next === "full" ? "Sleep & Recovery enabled for Fitbit." : "Set to daytime Fitbit only (Sleep & Recovery hidden).",
+                    );
+                  }}
+                />
+                <span>I wear this watch while sleeping</span>
+              </label>
+              <ul className="settings-compact-bullets" style={{ margin: 0 }}>
+                <li><strong>Ticked:</strong> Shows full <strong>Strain, Recovery &amp; Sleep</strong> on Home and Training.</li>
+                <li><strong>Unticked (daytime only):</strong> Shows <strong>Strain &amp; Steps</strong> only, hides Sleep/Recovery, and resets at midnight.</li>
+              </ul>
+            </div>
 
             <form onSubmit={submitHealthFileImport} style={{ borderTop: "1px solid var(--border)", paddingTop: ".85rem" }}>
               <div>

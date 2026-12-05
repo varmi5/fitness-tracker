@@ -24,6 +24,7 @@ import {
   type RecoveryInsightView,
   type StrainSettings,
   type ThemeMode,
+  type WearableProfile,
 } from "./types";
 
 interface TrainingViewProps {
@@ -38,6 +39,8 @@ interface TrainingViewProps {
   hevy: HevyIntegrationStatus;
   google?: GoogleIntegrationStatus;
   openWearables?: OpenWearablesIntegrationStatus;
+  wearableProfile?: WearableProfile;
+  phoneStepsEnabled?: boolean;
   theme: ThemeMode;
   busy: boolean;
   loading: boolean;
@@ -107,6 +110,8 @@ export function TrainingView({
   hevy,
   google,
   openWearables,
+  wearableProfile = "full",
+  phoneStepsEnabled = false,
   busy,
   loading,
   onSelectDay,
@@ -808,6 +813,11 @@ export function TrainingView({
   const recoveryPending = effectiveRecovery == null;
   const hasHevyData = Boolean(hevy.connected || hevy.workoutCount > 0);
   const wearableConnected = Boolean(google?.connected || openWearables?.connected);
+  const isNoWearable = wearableProfile === "none";
+  const showRecoveryCard = wearableProfile === "full";
+  const showCardioLoad = !isNoWearable;
+  const showStrainHero = !isNoWearable || hasHevyData;
+  const showWalkingChart = !isNoWearable || phoneStepsEnabled;
 
   return (
     <>
@@ -817,9 +827,11 @@ export function TrainingView({
           <h1 style={{ fontSize: "1.45rem", letterSpacing: "-0.03em" }}>Training &amp; Strain</h1>
           <div className="page-sub">
             <span>{formattedDate}</span>
-            <span className={`pill ${inZone ? "teal-soft" : overZone ? "amber-soft" : ""}`}>
-              {effectiveRecovery == null ? "Readiness unavailable" : `Guide ${target.min}–${target.max}`}
-            </span>
+            {showRecoveryCard && (
+              <span className={`pill ${inZone ? "teal-soft" : overZone ? "amber-soft" : ""}`}>
+                {effectiveRecovery == null ? "Readiness unavailable" : `Guide ${target.min}–${target.max}`}
+              </span>
+            )}
           </div>
         </div>
         <div className="header-actions">
@@ -885,7 +897,8 @@ export function TrainingView({
 
       {loadError && <p className="metric-provenance" role="alert">{loadError}. Change date or recalculate to retry.</p>}
 
-      {/* Recovery Insights Card (Taps into full-page Recovery view) */}
+      {/* Recovery Insights Card (Only shown when user wears a watch while sleeping) */}
+      {showRecoveryCard && (
       <div className="unlock-gate">
         <section
           className={`card unlock-gate-content ${Boolean(google) && !wearableConnected ? "is-locked" : ""}`}
@@ -934,20 +947,50 @@ export function TrainingView({
           </div>
         )}
       </div>
+      )}
+
+      {/* Clean info card when user has No Wearable & no Hevy */}
+      {isNoWearable && !hasHevyData && (
+        <section className="card" style={{ display: "grid", gap: ".55rem" }} aria-label="No wearable training setup">
+          <span className="eyebrow">Training (No Wearable mode)</span>
+          <ul className="settings-compact-bullets" style={{ margin: 0 }}>
+            <li>Watch Recovery, Sleep, and Cardio HR are hidden so nothing sits empty or locked.</li>
+            <li>Link <strong>Hevy</strong> below for Muscular Strain &amp; your Muscle Map, or enable <strong>Phone Steps</strong> in Settings.</li>
+          </ul>
+          <div className="button-row">
+            <button type="button" className="secondary compact" onClick={onOpenSettings}>
+              Open Connected Apps &amp; Wearables
+            </button>
+          </div>
+        </section>
+      )}
 
       {/* Overall Strain Hero Ring */}
+      {showStrainHero && (
       <section className="card" aria-label="Overall Strain summary">
         <div className="ring-layout" style={{ alignItems: "center" }}>
           <BevelScoreRing
-            label="Overall Strain"
-            value={overall}
-            displayText={overall == null ? "—" : overall.toFixed(1)}
-            pct={overall ?? 0}
+            label={isNoWearable ? "Muscular Strain" : "Overall Strain"}
+            value={isNoWearable ? (dayStrain?.muscularStrain ?? null) : overall}
+            displayText={
+              isNoWearable
+                ? (dayStrain?.muscularStrain == null ? "—" : dayStrain.muscularStrain.toFixed(1))
+                : (overall == null ? "—" : overall.toFixed(1))
+            }
+            pct={isNoWearable ? (dayStrain?.muscularStrain ?? 0) : (overall ?? 0)}
             color="var(--strain-color)"
-            targetRange={effectiveRecovery == null ? null : [target.min, target.max]}
+            targetRange={showRecoveryCard && effectiveRecovery != null ? [target.min, target.max] : null}
             size={110}
             strokeWidth={9.5}
-            sublabel={effectiveRecovery == null ? "Needs readiness inputs" : `Estimated · ${target.label}`}
+            sublabel={
+              isNoWearable
+                ? "Hevy lifting sessions"
+                : !showRecoveryCard
+                  ? "Daytime watch"
+                  : effectiveRecovery == null
+                    ? "Needs readiness inputs"
+                    : `Estimated · ${target.label}`
+            }
           />
           <div className="hero-stats">
             <div className="hero-figures">
@@ -957,24 +1000,30 @@ export function TrainingView({
                   {dayStrain?.muscularStrain == null ? "—" : dayStrain.muscularStrain.toFixed(1)}
                 </strong>
               </div>
-              <div className="stat-mini">
-                <span>Cardio</span>
-                <strong className="num" style={{ color: "var(--blue)" }}>
-                  {dayStrain?.cardioStrain == null ? "—" : dayStrain.cardioStrain.toFixed(1)}
-                </strong>
-              </div>
-              <div className="stat-mini">
-                <span>Walking Strain</span>
-                <strong className="num" style={{ color: "var(--teal)" }}>
-                  {walkingActivity && walkingActivity.status !== "incomplete" ? `+${walkingActivity.overallPointsContribution.toFixed(1)}` : "—"}
-                </strong>
-              </div>
+              {showCardioLoad && (
+                <div className="stat-mini">
+                  <span>Cardio</span>
+                  <strong className="num" style={{ color: "var(--blue)" }}>
+                    {dayStrain?.cardioStrain == null ? "—" : dayStrain.cardioStrain.toFixed(1)}
+                  </strong>
+                </div>
+              )}
+              {showWalkingChart && (
+                <div className="stat-mini">
+                  <span>Walking Strain</span>
+                  <strong className="num" style={{ color: "var(--teal)" }}>
+                    {walkingActivity && walkingActivity.status !== "incomplete" ? `+${walkingActivity.overallPointsContribution.toFixed(1)}` : "—"}
+                  </strong>
+                </div>
+              )}
             </div>
-            <p style={{ fontSize: ".76rem", color: "var(--muted)", margin: 0 }}>{effectiveRecovery == null ? "Sync sleep & vitals in Settings to unlock strain guidance." : target.guidance}</p>
+            {showRecoveryCard && (
+              <p style={{ fontSize: ".76rem", color: "var(--muted)", margin: 0 }}>{effectiveRecovery == null ? "Sync sleep & vitals in Settings to unlock strain guidance." : target.guidance}</p>
+            )}
             {(() => {
               const m = dayStrain?.muscularStrain ?? 0;
-              const c = dayStrain?.cardioStrain ?? 0;
-              const w = walkingActivity && walkingActivity.status !== "incomplete" ? walkingActivity.overallPointsContribution : 0;
+              const c = showCardioLoad ? (dayStrain?.cardioStrain ?? 0) : 0;
+              const w = showWalkingChart && walkingActivity && walkingActivity.status !== "incomplete" ? walkingActivity.overallPointsContribution : 0;
               const total = m + c + w;
               if (total <= 0) return null;
               const pct = (v: number) => Math.round((v / total) * 100);
@@ -982,11 +1031,13 @@ export function TrainingView({
                 <>
                   <div className="strain-split-bar" role="img" aria-label={`Muscular ${pct(m)}%, Cardio ${pct(c)}%, Walking ${pct(w)}%`}>
                     <i style={{ width: `${(m / total) * 100}%`, background: "var(--purple)" }} />
-                    <i style={{ width: `${(c / total) * 100}%`, background: "var(--blue)" }} />
-                    <i style={{ width: `${(w / total) * 100}%`, background: "var(--teal)" }} />
+                    {showCardioLoad && <i style={{ width: `${(c / total) * 100}%`, background: "var(--blue)" }} />}
+                    {showWalkingChart && <i style={{ width: `${(w / total) * 100}%`, background: "var(--teal)" }} />}
                   </div>
                   <div className="strain-split-legend">
-                    <span>Muscular {pct(m)}%</span><span>Cardio {pct(c)}%</span><span>Walking {pct(w)}%</span>
+                    <span>Muscular {pct(m)}%</span>
+                    {showCardioLoad && <span>Cardio {pct(c)}%</span>}
+                    {showWalkingChart && <span>Walking {pct(w)}%</span>}
                   </div>
                 </>
               );
@@ -994,15 +1045,17 @@ export function TrainingView({
           </div>
         </div>
       </section>
+      )}
 
-      {walkingChart}
+      {showWalkingChart && walkingChart}
 
       {/* Long-Term Cardio & Muscular Load Cards (Percentage display → Full-Page Drill-Down) */}
       {(() => {
         const cPct = loadPercent(loads?.latestCardio, loads?.cardioStatus, 70);
         const mPct = loadPercent(loads?.latestMuscular, loads?.muscularStatus, 9);
         return (
-          <section className="two-col" aria-label="Long-term training loads">
+          <section className={showCardioLoad ? "two-col" : undefined} aria-label="Long-term training loads">
+            {showCardioLoad && (
             <div className="unlock-gate">
               <button
                 type="button"
@@ -1045,6 +1098,7 @@ export function TrainingView({
                 </div>
               )}
             </div>
+            )}
 
             <div className="unlock-gate">
               <button
@@ -1196,7 +1250,7 @@ export function TrainingView({
       </section>
 
       {/* Auto Habit Impact on Next-Day Recovery */}
-      {dayPulse && dayPulse.behaviorImpacts.length > 0 && (
+      {showRecoveryCard && dayPulse && dayPulse.behaviorImpacts.length > 0 && (
         <section className="card" style={{ display: "grid", gap: ".45rem" }} aria-label="Habit associations with recovery">
           <div className="split-row">
             <span className="eyebrow">Habit associations with recovery</span>

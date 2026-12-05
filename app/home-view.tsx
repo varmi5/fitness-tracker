@@ -39,6 +39,8 @@ interface HomeViewProps {
   strain?: DailyStrainView;
   recoveryInsights?: RecoveryInsightView;
   pulseInsights?: PulseInsightsView | null;
+  hevyConnected?: boolean;
+  stepGoal?: number;
   busy: boolean;
   onSelectHomeDay: (day: string) => void;
   onOpenTraining?: (day: string) => void;
@@ -85,6 +87,8 @@ export function HomeView({
   strain,
   recoveryInsights,
   pulseInsights,
+  hevyConnected = false,
+  stepGoal = 10000,
   busy,
   onSelectHomeDay,
   onOpenTraining,
@@ -96,6 +100,14 @@ export function HomeView({
   const [sleepDetailOpen, setSleepDetailOpen] = useState(false);
 
   const isFitbitMode = settings.trackingMode === "fitbit";
+  const wearableProfile = settings.wearableProfile ?? "full";
+  const isNoWearable = wearableProfile === "none";
+  const isDaytimeOnly = wearableProfile === "daytime";
+  const phoneStepsOn = Boolean(settings.phoneStepsEnabled);
+  const showSleepAndRecovery = isFitbitMode && wearableProfile === "full";
+  const showStepsRing = isDaytimeOnly || (isNoWearable && phoneStepsOn);
+  const showStrainRing = !isNoWearable || hevyConnected;
+  const showHeroCard = showSleepAndRecovery || showStepsRing || showStrainRing || (isFitbitMode && !isNoWearable);
   const isBulkMode = Boolean(settings.bulkMode);
 
   const intake = daily.totals.calories;
@@ -197,7 +209,9 @@ export function HomeView({
   const sleepScore = pulseSleep?.score ?? null;
   const sleepPct = sleepScore;
   const recoveryStateLabel = recoveryAvailabilityLabel(dayPulse?.recovery.availability);
-  const vitalsPending = isFitbitMode && recoveryScore == null && sleepMinutes == null;
+  const vitalsPending = showSleepAndRecovery && recoveryScore == null && sleepMinutes == null;
+  const daySteps = daily.energy?.steps ?? null;
+  const stepPct = daySteps != null && stepGoal > 0 ? Math.min(100, Math.round((daySteps / stepGoal) * 100)) : 0;
 
   const sameDayWorkouts = (dayStrain?.activities ?? [])
     .filter((a) => a.kind === "strength" || a.kind === "cardio")
@@ -245,21 +259,22 @@ export function HomeView({
         </div>
       )}
 
-      {/* Silk Triple-Ring Hero (Strain · Recovery · Sleep) */}
+      {/* Silk Score Rings (Adapts to Full Watch / Daytime Watch / Phone Steps / Food & Body Only) */}
+      {showHeroCard && (
       <section className="card triple-ring-card" aria-label="Daily score rings">
         <div className="split-row">
-          <span className="eyebrow">Daily estimates</span>
+          <span className="eyebrow">{showSleepAndRecovery ? "Daily estimates" : showStepsRing && !showStrainRing ? "Daily movement" : "Daily summary"}</span>
           <button
             type="button"
             className="silk-chip-btn"
-            onClick={() => onOpenTrends("strain")}
-            aria-label="Open strain trends"
+            onClick={() => (showStrainRing ? onOpenTrends("strain") : openTrainingView())}
+            aria-label={showStrainRing ? "Open strain trends" : "Open Training and Steps"}
           >
-            <TrendingUp size={12} /> Trends <ChevronRight size={12} />
+            <TrendingUp size={12} /> {showStrainRing ? "Trends" : "Steps"} <ChevronRight size={12} />
           </button>
         </div>
 
-        {isFitbitMode ? (
+        {showSleepAndRecovery ? (
           <div className="triple-ring-grid">
             <BevelScoreRing
               label="Strain"
@@ -310,6 +325,60 @@ export function HomeView({
               controls="home-sleep-details"
             />
           </div>
+        ) : showStrainRing && showStepsRing ? (
+          <div className="two-col" style={{ gap: ".65rem", justifyItems: "center" }}>
+            <BevelScoreRing
+              label={isNoWearable ? "Muscular Strain" : "Strain"}
+              value={isNoWearable ? (dayStrain?.muscularStrain ?? null) : overallStrain}
+              displayText={
+                isNoWearable
+                  ? (dayStrain?.muscularStrain == null ? "—" : Math.round(dayStrain.muscularStrain).toString())
+                  : (overallStrain == null ? "—" : Math.round(overallStrain).toString())
+              }
+              pct={isNoWearable ? (dayStrain?.muscularStrain ?? 0) : (overallStrain ?? 0)}
+              color="var(--strain-color)"
+              sublabel={isNoWearable ? "Hevy sessions" : "Daytime watch"}
+              onClick={openTrainingView}
+            />
+            <BevelScoreRing
+              label="Steps"
+              value={daySteps}
+              displayText={daySteps == null ? "—" : daySteps >= 1000 ? `${(daySteps / 1000).toFixed(1)}k` : String(daySteps)}
+              pct={stepPct}
+              color="var(--teal)"
+              sublabel={`Goal ${(stepGoal / 1000).toFixed(1).replace(/\.0$/, "")}k`}
+              onClick={openTrainingView}
+            />
+          </div>
+        ) : showStepsRing ? (
+          <button
+            type="button"
+            className="compact-row-btn"
+            aria-label="Daily steps summary"
+            onClick={openTrainingView}
+            style={{ padding: 0, borderTop: 0 }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: ".9rem" }}>
+              <BevelScoreRing
+                label=""
+                value={daySteps}
+                displayText={daySteps == null ? "—" : daySteps >= 1000 ? `${(daySteps / 1000).toFixed(1)}k` : String(daySteps)}
+                pct={stepPct}
+                color="var(--teal)"
+                size={76}
+                strokeWidth={7.5}
+              />
+              <div>
+                <span className="eyebrow">Phone Steps</span>
+                <div style={{ fontSize: ".84rem", color: "var(--muted)", marginTop: ".15rem" }}>
+                  {daySteps == null
+                    ? `Target ${stepGoal.toLocaleString("en-GB")} steps/day`
+                    : `${daySteps.toLocaleString("en-GB")} / ${stepGoal.toLocaleString("en-GB")} steps (${stepPct}%)`}
+                </div>
+              </div>
+            </div>
+            <ChevronRight size={18} style={{ color: "var(--muted)" }} />
+          </button>
         ) : (
           <button
             type="button"
@@ -321,18 +390,24 @@ export function HomeView({
             <div style={{ display: "flex", alignItems: "center", gap: ".9rem" }}>
               <BevelScoreRing
                 label=""
-                value={overallStrain}
-                displayText={overallStrain == null ? "—" : Math.round(overallStrain).toString()}
-                pct={overallStrain ?? 0}
+                value={isNoWearable ? (dayStrain?.muscularStrain ?? null) : overallStrain}
+                displayText={
+                  isNoWearable
+                    ? (dayStrain?.muscularStrain == null ? "—" : Math.round(dayStrain.muscularStrain).toString())
+                    : (overallStrain == null ? "—" : Math.round(overallStrain).toString())
+                }
+                pct={isNoWearable ? (dayStrain?.muscularStrain ?? 0) : (overallStrain ?? 0)}
                 color="var(--strain-color)"
                 size={76}
                 strokeWidth={7.5}
               />
               <div>
-                <span className="eyebrow">Overall Strain</span>
+                <span className="eyebrow">{isNoWearable ? "Muscular Strain" : "Overall Strain"}</span>
                 <div style={{ fontSize: ".84rem", color: "var(--muted)", marginTop: ".15rem" }}>
                   {dayStrain?.muscularStrain != null
-                    ? `Muscular ${Math.round(dayStrain.muscularStrain)} · Cardio ${dayStrain.cardioStrain != null ? Math.round(dayStrain.cardioStrain) : "—"}`
+                    ? isNoWearable
+                      ? `Muscular ${Math.round(dayStrain.muscularStrain)} · Tap for workouts`
+                      : `Muscular ${Math.round(dayStrain.muscularStrain)} · Cardio ${dayStrain.cardioStrain != null ? Math.round(dayStrain.cardioStrain) : "—"}`
                     : "Tap to view Training & Strain"}
                 </div>
               </div>
@@ -341,7 +416,7 @@ export function HomeView({
           </button>
         )}
 
-        {isFitbitMode && (
+        {showSleepAndRecovery && (
           <button
             type="button"
             className="sr-only"
@@ -369,7 +444,7 @@ export function HomeView({
           </div>
         )}
 
-        {isFitbitMode && (
+        {showSleepAndRecovery && (
           <p className="metric-provenance">
             {daySleep || !napMinutes ? sleepAttribution(daySleep, daily.timezone, calendarToday) : "Nap recorded"}
             {napMinutes > 0 && ` · ${formatDurationMinutes(napMinutes)} ${napCount > 1 ? `across ${napLabel}` : "nap"}`}.
@@ -377,7 +452,7 @@ export function HomeView({
           </p>
         )}
 
-        {isFitbitMode && (
+        {showSleepAndRecovery && (
           <div className="metric-detail" id="home-sleep-details" hidden={!sleepDetailOpen}>
             {sleepDetailOpen && <>
               <dl>
@@ -403,6 +478,7 @@ export function HomeView({
           </div>
         )}
       </section>
+      )}
 
       {/* Calorie Intake Linear Slider (2nd right below rings) */}
       <CalorieSlider
@@ -417,10 +493,10 @@ export function HomeView({
         onClick={() => onNavigate("Nutrition")}
       />
 
-      {isFitbitMode && dayPulse && <EnergyCard key={viewDay} pulse={dayPulse} />}
+      {isFitbitMode && !isNoWearable && dayPulse && <EnergyCard key={viewDay} pulse={dayPulse} />}
 
       {/* Silk Health Monitor 5-Vital Baseline Strip */}
-      {isFitbitMode && dayPulse && dayPulse.healthMonitor.availableCount > 0 && (
+      {showSleepAndRecovery && dayPulse && dayPulse.healthMonitor.availableCount > 0 && (
         <button
           type="button"
           className="card card-interactive"
