@@ -92,8 +92,9 @@ for every user. Never use another person's records or chat memory as the health 
 - Keep remaining allowance (`target - intake`) separate from estimated energy deficit
   (`total expenditure - intake`). Active exercise calories are not TDEE. Do not add exercise
   or basal calories again to a provider total that already includes them.
-- Use `get_energy_balance`, `get_body_measurements` or `get_fitness_summary` for recorded
-  trends. Missing/incomplete days do not become zero-calorie days or confirmed rest days.
+- Use `get_energy_balance`, `get_body_measurements`, `log_body_measurement`, `get_training_load`,
+  `get_streaks`, `log_alcohol_checkin` or `get_fitness_summary` for trends, check-ins, and measurements.
+  Missing/incomplete days do not become zero-calorie days or confirmed rest days.
   Wearable expenditure, food-photo estimates and nutrition-quality scores are estimates.
 - Use `preview_nutrition_targets` to propose a calorie/macro rebalance while retaining protein
   and fibre. Show the exact proposed plan and effective date. Save only after approval using

@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import { useEffect, useState, type FormEvent } from "react";
 import { ArrowLeft, Camera, ChevronRight, Plus, TrendingUp } from "lucide-react";
+import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Button } from "../components/ui/button";
 import {
   displayUnit,
@@ -46,7 +47,7 @@ interface MeasurementsViewProps {
   onMessage: (msg: string) => void;
 }
 
-type MeasurePage = null | "trends" | "log" | "physique";
+type MeasurePage = null | "trends" | "log" | "physique" | "bodyfat" | "vo2";
 
 export function MeasurementsView({
   snapshot,
@@ -167,6 +168,74 @@ export function MeasurementsView({
         onBack={() => setPage(null)}
         onMessage={onMessage}
       />
+    );
+  }
+
+  if (page === "bodyfat" || page === "vo2") {
+    const isFat = page === "bodyfat";
+    const series = [...recoveryRecords]
+      .filter((r) => (isFat ? r.bodyFatPct != null : r.vo2Max != null))
+      .reverse()
+      .map((r) => ({ day: r.day.slice(5), value: Number((isFat ? r.bodyFatPct! : r.vo2Max!).toFixed(1)) }));
+    const latest = series.at(-1)?.value ?? null;
+    const avg = series.length ? Number((series.reduce((s, d) => s + d.value, 0) / series.length).toFixed(1)) : null;
+    const delta = series.length >= 2 ? Number((series.at(-1)!.value - series[0].value).toFixed(1)) : null;
+    const unit = isFat ? "%" : "ml/kg/min";
+    return (
+      <>
+        <div className="page-header sticky-subpage-header" style={{ marginBottom: ".2rem" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: ".6rem", width: "100%", justifyContent: "space-between" }}>
+            <button type="button" className="secondary compact" onClick={() => setPage(null)} style={{ minHeight: "36px" }}>
+              <ArrowLeft size={16} /> Back
+            </button>
+            <h1 style={{ fontSize: "1.2rem", margin: 0, letterSpacing: "-0.02em", flex: 1, textAlign: "center" }}>
+              {isFat ? "Body Fat % Trend" : "VO₂ Max Trend"}
+            </h1>
+            <div style={{ minWidth: "56px" }} />
+          </div>
+        </div>
+        <section className="card chart-card">
+          {series.length === 0 ? (
+            <p className="empty">No synced {isFat ? "body fat" : "VO₂ max"} history in the last 30 days.</p>
+          ) : (
+            <>
+              <div className="energy-strip" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))", marginTop: 0 }}>
+                <div className="energy-cell"><span>Latest</span><strong className="num">{latest} {unit}</strong></div>
+                <div className="energy-cell"><span>Period avg</span><strong className="num">{avg} {unit}</strong></div>
+                <div className="energy-cell"><span>Change</span><strong className="num">{delta == null ? "—" : `${delta > 0 ? "+" : ""}${delta}`}</strong></div>
+              </div>
+              {delta != null && (
+                <div className="chart-takeaway is-info">
+                  {Math.abs(delta) < 0.2
+                    ? `${isFat ? "Body fat" : "VO₂ max"} steady over ${series.length} observations.`
+                    : `${isFat ? "Body fat" : "VO₂ max"} ${delta > 0 ? "up +" : "down −"}${Math.abs(delta).toFixed(1)} ${unit}.`}
+                </div>
+              )}
+              <div className="chart" style={{ height: 240, marginTop: ".65rem" }}>
+                <ResponsiveContainer width="100%" height="100%">
+                  {isFat ? (
+                    <LineChart data={series} margin={{ left: -12, right: 10, top: 10 }}>
+                      <CartesianGrid vertical={false} stroke="var(--border)" />
+                      <XAxis dataKey="day" stroke="var(--muted)" tick={{ fontSize: 11 }} />
+                      <YAxis width={44} domain={["auto", "auto"]} stroke="var(--muted)" tick={{ fontSize: 11 }} />
+                      <Tooltip formatter={(v) => `${v}%`} />
+                      <Line type="monotone" dataKey="value" name="Body fat (%)" stroke="var(--amber)" strokeWidth={2.4} dot={{ r: 3 }} isAnimationActive={false} />
+                    </LineChart>
+                  ) : (
+                    <BarChart data={series} margin={{ left: -12, right: 10, top: 10 }}>
+                      <CartesianGrid vertical={false} stroke="var(--border)" />
+                      <XAxis dataKey="day" stroke="var(--muted)" tick={{ fontSize: 11 }} />
+                      <YAxis width={44} domain={["dataMin - 2", "dataMax + 2"]} stroke="var(--muted)" tick={{ fontSize: 11 }} />
+                      <Tooltip formatter={(v) => `${v} ml/kg/min`} />
+                      <Bar dataKey="value" name="VO₂ max" fill="var(--teal)" radius={[4, 4, 0, 0]} isAnimationActive={false} />
+                    </BarChart>
+                  )}
+                </ResponsiveContainer>
+              </div>
+            </>
+          )}
+        </section>
+      </>
     );
   }
 
@@ -300,41 +369,109 @@ export function MeasurementsView({
         </div>
       </div>
 
-      {/* Weight summary with a 14-day view of the rolling average */}
-      <button
-        type="button"
-        className="card card-interactive"
-        onClick={() => onOpenTrends("weight")}
-        style={{ gap: ".4rem" }}
-      >
-        <div className="split-row">
-          <span className="eyebrow">Weight Telemetry</span>
-          <span className="silk-chip-btn">
-            <TrendingUp size={12} /> Trends <ChevronRight size={12} />
-          </span>
-        </div>
-        <div className="split-row" style={{ alignItems: "flex-end" }}>
-          <div>
-            <div className="reading" style={{ margin: 0 }}>
-              {latestWeightKg != null ? numFmt.format(displayValue(latestWeightKg, weightMetric, settings.units)) : "—"}{" "}
-              <small>{displayUnit(weightMetric, settings.units)}</small>
+      {/* Uniform compact 2-column Body Metrics grid — every tile opens its chart */}
+      <div className="body-metric-grid" aria-label="Body metrics">
+        <button type="button" className="card card-interactive body-metric-tile" onClick={() => onOpenTrends("weight")}>
+          <div className="split-row">
+            <span className="eyebrow">Weight</span>
+            <ChevronRight size={14} style={{ color: "var(--muted)" }} />
+          </div>
+          <div className="body-metric-val num">
+            {latestWeightKg != null ? numFmt.format(displayValue(latestWeightKg, weightMetric, settings.units)) : "—"}{" "}
+            <small>{displayUnit(weightMetric, settings.units)}</small>
+          </div>
+          <div className="body-metric-sub">
+            <span>7d {readout(weightSummary.weekly, weightMetric, settings.units)}</span>
+            {weightSparkPath ? (
+              <svg width="56" height="16" viewBox="0 0 130 34" aria-hidden="true">
+                <path fill="none" stroke="var(--accent)" strokeWidth="3.5" strokeLinecap="round" d={weightSparkPath} />
+              </svg>
+            ) : (
+              <TrendingUp size={12} />
+            )}
+          </div>
+        </button>
+
+        {isFitbitMode && latestBodyFat != null && (
+          <button type="button" className="card card-interactive body-metric-tile" onClick={() => setPage("bodyfat")}>
+            <div className="split-row">
+              <span className="eyebrow">Body Fat</span>
+              <ChevronRight size={14} style={{ color: "var(--muted)" }} />
             </div>
-            <div style={{ fontSize: ".76rem", color: "var(--muted)", marginTop: ".15rem" }}>
-              7-day avg {readout(weightSummary.weekly, weightMetric, settings.units)} {displayUnit(weightMetric, settings.units)}
+            <div className="body-metric-val num">{Number(latestBodyFat.toFixed(1))}<small>%</small></div>
+            <div className="body-metric-sub"><span>Wearable trend</span><TrendingUp size={12} /></div>
+          </button>
+        )}
+
+        {isFitbitMode && latestVo2Max != null && (
+          <button type="button" className="card card-interactive body-metric-tile" onClick={() => setPage("vo2")}>
+            <div className="split-row">
+              <span className="eyebrow">VO₂ Max</span>
+              <ChevronRight size={14} style={{ color: "var(--muted)" }} />
+            </div>
+            <div className="body-metric-val num">{Number(latestVo2Max.toFixed(1))} <small>ml/kg</small></div>
+            <div className="body-metric-sub"><span>{dayPulse?.fitnessLevel.category ?? "Synced"}</span><TrendingUp size={12} /></div>
+          </button>
+        )}
+
+        {metrics
+          .filter((metric, index) => metric.key !== "weight" && (index < 4 || readingsFor(readings, metric).length > 0))
+          .map((metric) => {
+            const { latest, change, weekly } = summary(readingsFor(readings, metric), today);
+            return (
+              <button
+                type="button"
+                className="card card-interactive body-metric-tile"
+                key={metric.key}
+                onClick={() => { setTrendMetric(metric.key); setPage("trends"); }}
+              >
+                <div className="split-row">
+                  <span className="eyebrow">{metric.label}</span>
+                  <ChevronRight size={14} style={{ color: "var(--muted)" }} />
+                </div>
+                <div className="body-metric-val num">
+                  {readout(latest?.value, metric, settings.units)}{" "}
+                  <small>{displayUnit(metric, settings.units)}</small>
+                </div>
+                <div className="body-metric-sub">
+                  <span>7d {readout(weekly, metric, settings.units)}</span>
+                  <span className="num" style={{ fontWeight: 650, color: change != null && change < 0 ? "var(--status-good)" : "var(--text)" }}>
+                    {change != null && change > 0 ? "+" : ""}{readout(change, metric, settings.units)}
+                  </span>
+                </div>
+              </button>
+            );
+          })}
+      </div>
+
+      {/* Ratios & Recomp */}
+      <section className="card" style={{ display: "grid", gap: ".45rem" }} aria-label="Body insights">
+        <div className="split-row">
+          <span className="eyebrow">Ratios &amp; Recomp</span>
+          <button type="button" className="silk-chip-btn" onClick={() => setPage("trends")}>
+            <TrendingUp size={12} /> All charts
+          </button>
+        </div>
+        <div className="energy-strip" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))", marginTop: 0 }}>
+          <div className="energy-cell"><span>Waist/Height</span><strong className="num">{ratio(waist, settings.heightCm)}</strong></div>
+          <div className="energy-cell"><span>Arm/Waist</span><strong className="num">{ratio(left == null || right == null ? undefined : (left + right) / 2, waist)}</strong></div>
+          <div className="energy-cell"><span>4-Wk Trend</span><strong style={{ fontSize: ".8rem" }}>{recomp(readings, today)}</strong></div>
+        </div>
+      </section>
+
+      {/* Physique Check-in & Timelapse */}
+      <button type="button" className="card card-interactive" onClick={() => setPage("physique")} style={{ padding: ".72rem .85rem" }}>
+        <div className="split-row">
+          <div style={{ display: "flex", alignItems: "center", gap: ".6rem" }}>
+            <span className="brand-badge" style={{ width: 34, height: 34, borderRadius: 10 }}>
+              <Camera size={16} />
+            </span>
+            <div>
+              <strong style={{ fontSize: ".9rem" }}>Physique Check-in &amp; Timelapse</strong>
+              <div style={{ fontSize: ".73rem", color: "var(--muted)" }}>Encrypted progress photos &amp; timelapse</div>
             </div>
           </div>
-          {weightSparkPath && (
-            <svg width="130" height="34" viewBox="0 0 130 34" aria-hidden="true">
-              <path
-                fill="none"
-                stroke="var(--accent)"
-                strokeWidth="2.4"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d={weightSparkPath}
-              />
-            </svg>
-          )}
+          <ChevronRight size={16} style={{ color: "var(--muted)" }} />
         </div>
       </button>
 
@@ -356,7 +493,7 @@ export function MeasurementsView({
 
           {dayPulse.biologicalAge.status === "needs_profile" ? (
             <div className="bevel-awaiting-strip">
-              <span>Add your Birth Date &amp; Biological Sex to unlock Biological Age &amp; VO₂ percentile.</span>
+              <span>Add Birth Date &amp; Sex in Settings to unlock Biological Age &amp; VO₂ percentile.</span>
               {onOpenSettings && (
                 <button
                   type="button"
@@ -410,7 +547,7 @@ export function MeasurementsView({
 
               {dayPulse.biologicalAge.status === "provisional" && (
                 <div style={{ fontSize: ".74rem", color: "var(--muted)" }}>
-                  Early estimate ({dayPulse.biologicalAge.activeDays}d synced) — stabilizes after 20+ days (pull 14 or 30 days in Settings if needed).
+                  Early estimate ({dayPulse.biologicalAge.activeDays}d synced) — stabilizes after 20+ days.
                 </div>
               )}
 
@@ -445,113 +582,6 @@ export function MeasurementsView({
           )}
         </section>
       )}
-
-      {/* Physique Check-in & Timelapse Launcher */}
-      <button
-        type="button"
-        className="card card-interactive"
-        onClick={() => setPage("physique")}
-      >
-        <div className="split-row">
-          <div style={{ display: "flex", alignItems: "center", gap: ".65rem" }}>
-            <span className="brand-badge" style={{ width: 38, height: 38, borderRadius: 12 }}>
-              <Camera size={18} />
-            </span>
-            <div>
-              <strong style={{ fontSize: ".96rem" }}>Physique Check-in &amp; Timelapse</strong>
-              <div style={{ fontSize: ".76rem", color: "var(--muted)" }}>
-                Front / Side / Back progress photos &amp; timelapse player
-              </div>
-            </div>
-          </div>
-          <ChevronRight size={18} style={{ color: "var(--muted)" }} />
-        </div>
-      </button>
-
-      {/* 2x2 Circumferences Grid */}
-      <div className="measure-grid">
-        {metrics
-          .filter((metric, index) => metric.key !== "weight" && (index < 4 || readingsFor(readings, metric).length > 0))
-          .map((metric) => {
-            const { latest, change, weekly } = summary(readingsFor(readings, metric), today);
-            return (
-              <button
-                type="button"
-                className="card card-interactive metric-card"
-                key={metric.key}
-                onClick={() => { setTrendMetric(metric.key); setPage("trends"); }}
-                style={{ textAlign: "left" }}
-              >
-                <div className="split-row">
-                  <span className="eyebrow">{metric.label}</span>
-                  <ChevronRight size={14} style={{ color: "var(--muted)" }} />
-                </div>
-                <div className="reading" style={{ marginTop: ".25rem", fontSize: "clamp(1.4rem, 5vw, 1.9rem)" }}>
-                  {readout(latest?.value, metric, settings.units)}{" "}
-                  <small>{displayUnit(metric, settings.units)}</small>
-                </div>
-                <div className="split-row" style={{ fontSize: ".74rem", color: "var(--muted)", marginTop: ".15rem" }}>
-                  <span>7d avg {readout(weekly, metric, settings.units)}</span>
-                  <span className="num" style={{ fontWeight: 600, color: change != null && change < 0 ? "var(--status-good)" : "var(--text)" }}>
-                    {change != null && change > 0 ? "+" : ""}
-                    {readout(change, metric, settings.units)}
-                  </span>
-                </div>
-              </button>
-            );
-          })}
-      </div>
-
-      {/* Fitbit Body Fat & VO2 Max */}
-      {isFitbitMode && (latestBodyFat != null || latestVo2Max != null) && (
-        <section className="card" aria-label="Fitbit body and cardio">
-          <div className="split-row" style={{ marginBottom: ".5rem" }}>
-            <span className="eyebrow">Body Composition &amp; Fitness</span>
-            <span className="pill teal-soft">Google Health</span>
-          </div>
-          <div className="energy-strip" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))", marginTop: 0 }}>
-            <div className="energy-cell">
-              <span>Body Fat</span>
-              <strong className="num">{latestBodyFat != null ? `${Number(latestBodyFat.toFixed(1))}%` : "—"}</strong>
-            </div>
-            <div className="energy-cell">
-              <span>Estimated VO₂ max (ml/kg/min)</span>
-              <strong className="num">{latestVo2Max != null ? `${Number(latestVo2Max.toFixed(1))}` : "—"}</strong>
-            </div>
-          </div>
-        </section>
-      )}
-
-      {/* Ratios & Recomp Card */}
-      <section className="card" style={{ display: "grid", gap: ".55rem" }} aria-label="Body insights">
-        <div className="split-row">
-          <span className="eyebrow">Cardiovascular Ratios &amp; Recomp</span>
-          <button
-            type="button"
-            className="secondary compact"
-            style={{ minHeight: "28px", padding: ".15rem .55rem", fontSize: ".72rem" }}
-            onClick={() => setPage("trends")}
-          >
-            View charts
-          </button>
-        </div>
-        <div className="energy-strip" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))", marginTop: 0 }}>
-          <div className="energy-cell">
-            <span>Waist/Height</span>
-            <strong className="num">{ratio(waist, settings.heightCm)}</strong>
-          </div>
-          <div className="energy-cell">
-            <span>Arm/Waist</span>
-            <strong className="num">
-              {ratio(left == null || right == null ? undefined : (left + right) / 2, waist)}
-            </strong>
-          </div>
-          <div className="energy-cell">
-            <span>4-Wk Trend</span>
-            <strong style={{ fontSize: ".82rem" }}>{recomp(readings, today)}</strong>
-          </div>
-        </div>
-      </section>
     </>
   );
 }

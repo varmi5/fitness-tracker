@@ -53,19 +53,21 @@ test("food and confirmed alcohol-free streaks respect gaps, reset on drinking an
     await diary.log({ day, time: "08:00", name: "Test breakfast", category: "breakfast",
       items: [{ name: "Test meal", amount: 1, unit: "item", calories: 240 }] });
   }
-  assert.equal((await loadStreaks(db, userId, today)).foodDays, 2);
+  // Finished tracked days (2026-07-04, 2026-07-05) auto-count alcohol-free; unlogged gap 2026-07-03 stops the streak.
+  const autoStreaks = await loadStreaks(db, userId, today, "2026-07-05");
+  assert.equal(autoStreaks.foodDays, 2);
+  assert.equal(autoStreaks.alcoholFreeDays, 2);
+  assert.equal(autoStreaks.selectedDrink, false);
+  assert.equal(autoStreaks.selectedDrinkSource, "diary-auto");
   assert.equal((await loadStreaks(db, "USER-A", today)).foodDays, 0);
 
-  await saveAlcoholCheckin(db, userId, { day: "2026-07-02", drank: false }, now);
-  assert.equal((await loadStreaks(db, userId, today)).alcoholFreeDays, 0);
-  await saveAlcoholCheckin(db, userId, { day: "2026-07-04", drank: false }, now);
-  await saveAlcoholCheckin(db, userId, { day: "2026-07-05", drank: false }, now);
+  // Explicit manual check-ins remain supported for today and overrides, and future days are rejected.
   assert.equal(await saveAlcoholCheckin(db, userId, { day: "2026-07-07", drank: false }, now), null);
-  assert.equal((await loadStreaks(db, userId, today)).alcoholFreeDays, 2);
   await saveAlcoholCheckin(db, userId, { day: today, drank: true }, now);
   const reset = await loadStreaks(db, userId, today);
   assert.equal(reset.alcoholFreeDays, 0);
   assert.equal(reset.daysSinceDrink, 0);
+  assert.equal(reset.selectedDrinkSource, "manual");
   await saveAlcoholCheckin(db, userId, { day: today, drank: false }, now);
   assert.equal((await loadStreaks(db, userId, today)).alcoholFreeDays, 3);
   assert.equal((await loadStreaks(db, "USER-A", today)).alcoholFreeDays, 0);

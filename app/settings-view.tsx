@@ -173,7 +173,7 @@ export function SettingsView({
   const [autoSyncEnabled, setAutoSyncEnabled] = useState(settings.autoSyncEnabled !== false);
   const [stepDayMode, setStepDayMode] = useState<"calendar" | "sleep">(settings.stepDayMode === "sleep" ? "sleep" : "calendar");
   const [goalTab, setGoalTab] = useState<"macros" | "sleep" | "steps" | "tdee" | "profile">(openStepGoal ? "steps" : "macros");
-  const [appTab, setAppTab] = useState<"wearables" | "google" | "hevy" | "mfp" | "garmin">(openGoogle ? "google" : "wearables");
+  const [appTab, setAppTab] = useState<"wearables" | "google" | "hevy" | "mfp" | "garmin">("google");
   const [accountTab, setAccountTab] = useState<"passkeys" | "password">(openPasskeys ? "passkeys" : "passkeys");
   const [selectedLlm, setSelectedLlm] = useState<"chatgpt" | "claude" | "gemini" | "muse">("chatgpt");
   const [owInvite, setOwInvite] = useState<{ code: string; expiresAt: string | null; apiUrl: string | null } | null>(null);
@@ -759,13 +759,13 @@ export function SettingsView({
         }
       >
         <div className="pill-tabs" role="tablist" aria-label="Wearables and connected apps">
-          <button type="button" role="tab" aria-selected={appTab === "wearables"} onClick={() => setAppTab("wearables")}>
-            {openWearables?.connected && <span className="tab-dot" aria-hidden="true" />}
-            Apple / Android
-          </button>
           <button type="button" role="tab" aria-selected={appTab === "google"} onClick={() => setAppTab("google")}>
             {google.connected && <span className="tab-dot" aria-hidden="true" />}
             Fitbit (Google)
+          </button>
+          <button type="button" role="tab" aria-selected={appTab === "wearables"} onClick={() => setAppTab("wearables")}>
+            {openWearables?.connected && <span className="tab-dot" aria-hidden="true" />}
+            Garmin / Apple / Android
           </button>
           <button type="button" role="tab" aria-selected={appTab === "hevy"} onClick={() => setAppTab("hevy")}>
             {hevy?.connected && <span className="tab-dot" aria-hidden="true" />}
@@ -786,19 +786,6 @@ export function SettingsView({
             {!openWearables?.available && (
               <p style={{ fontSize: ".82rem" }}>Wearable sync is unavailable right now.</p>
             )}
-
-            {openWearables?.available && <details className="ow-guide-box">
-              <summary>Set up a Garmin watch</summary>
-              <ul className="settings-compact-bullets" style={{ marginTop: ".4rem" }}>
-                <li>Sync your watch in the Garmin Connect app first.</li>
-                <li>In Garmin Connect → <strong>More → Settings → Connected Apps</strong>, enable <strong>Apple Health</strong> or <strong>Health Connect</strong>.</li>
-                <li>Link Apple Health / Health Connect below, then sync from Open Wearables.</li>
-              </ul>
-              <div className="button-row" style={{ marginTop: ".45rem" }}>
-                <a href="https://support.garmin.com/en-GB/?faq=lK5FPB9iPF5PXFkIpFlFPA" target="_blank" rel="noreferrer">Garmin iPhone guide</a>
-                <a href="https://support.garmin.com/en-GB/?faq=JToBEy0jfe6pIygark2Ui5" target="_blank" rel="noreferrer">Garmin Android guide</a>
-              </div>
-            </details>}
 
             {openWearables?.available && (
               <>
@@ -840,6 +827,19 @@ export function SettingsView({
                   onMessage={onMessage}
                   formatExpiry={fmtRelativeSync}
                 />}
+
+                <details className="ow-guide-box">
+                  <summary>Set up a Garmin watch</summary>
+                  <ul className="settings-compact-bullets" style={{ marginTop: ".4rem" }}>
+                    <li>Sync your watch in Garmin Connect first.</li>
+                    <li>In Garmin Connect → <strong>More → Settings → Connected Apps</strong>, enable <strong>Apple Health</strong> or <strong>Health Connect</strong>.</li>
+                    <li>Complete Apple / Android pairing above, then sync.</li>
+                  </ul>
+                  <div className="button-row" style={{ marginTop: ".45rem" }}>
+                    <a href="https://support.garmin.com/en-GB/?faq=lK5FPB9iPF5PXFkIpFlFPA" target="_blank" rel="noreferrer">Garmin iPhone guide</a>
+                    <a href="https://support.garmin.com/en-GB/?faq=JToBEy0jfe6pIygark2Ui5" target="_blank" rel="noreferrer">Garmin Android guide</a>
+                  </div>
+                </details>
 
                 {openWearables.owUserId && openWearables.lastError && onSyncOpenWearables && (
                   <div className="button-row">

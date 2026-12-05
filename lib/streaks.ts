@@ -38,20 +38,34 @@ export async function loadStreaks(db: AuthDatabase, userId: string, today: strin
   ]);
   const logged = new Set(diary.filter((row) => row.hasCalories).map((row) => row.day));
   const diaryAlcohol = new Set(diary.filter((row) => row.hasAlcohol).map((row) => row.day));
-  const checkins = new Map(alcohol.map((row) => [row.day, row.drank]));
-  for (const day of diaryAlcohol) checkins.set(day, true);
+  const manualCheckins = new Map(alcohol.map((row) => [row.day, row.drank]));
+  const statusByDay = new Map<string, boolean>();
+  // Finished days (before today) with logged food and no alcoholic drinks auto-count as alcohol-free.
+  for (const day of logged) {
+    if (day < today) statusByDay.set(day, false);
+  }
+  for (const [day, drank] of manualCheckins) statusByDay.set(day, drank);
+  for (const day of diaryAlcohol) statusByDay.set(day, true);
   let lastDrink: string | null = null;
-  for (const [day, drank] of checkins) {
+  for (const [day, drank] of statusByDay) {
     if (drank && (lastDrink == null || day > lastDrink)) lastDrink = day;
   }
+  const selectedDrinkSource = diaryAlcohol.has(selectedDay)
+    ? "diary-alcohol" as const
+    : manualCheckins.has(selectedDay)
+      ? "manual" as const
+      : selectedDay < today && logged.has(selectedDay)
+        ? "diary-auto" as const
+        : null;
   return {
     today,
     selectedDay,
-    selectedDrink: checkins.get(selectedDay) ?? null,
+    selectedDrink: statusByDay.get(selectedDay) ?? null,
     selectedDrinkFromDiary: diaryAlcohol.has(selectedDay),
+    selectedDrinkSource,
     loggedToday: logged.has(today),
     foodDays: countStreak(today, (day) => logged.has(day), logged.has(today)),
-    alcoholFreeDays: countStreak(today, (day) => checkins.get(day) === false, checkins.has(today)),
+    alcoholFreeDays: countStreak(today, (day) => statusByDay.get(day) === false, statusByDay.has(today)),
     lastDrink,
     daysSinceDrink: lastDrink ? Math.round((Date.parse(today) - Date.parse(lastDrink)) / 86_400_000) : null,
   };

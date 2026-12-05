@@ -10,8 +10,11 @@ import { reminderInput, reminderSettings, saveReminderSettings } from "./reminde
 import { discoverFoods, historyWindows } from "./food-discovery";
 import { aliasInput, favouriteSourceInput, foodCursor, savedFoodLibrary, savedFoodPatch } from "./saved-foods";
 import { historyInput, logMealInput, updateMealInput } from "./nutrition-model";
+import { pushWeightToGoogle } from "./google-health";
 import { getDatabase } from "./runtime";
-import { trackerData } from "./tracker-data";
+import { alcoholCheckinInput, saveAlcoholCheckin, streaksForAccount } from "./streaks";
+import { logInput, trackerData } from "./tracker-data";
+import { getTrainingLoadSummary } from "./training-load";
 
 export function fitnessMcp(userId: string, permissions: string[], db: AuthDatabase = getDatabase()) {
   const listing = pluginManifest.extensions["com.openai"].interface;
@@ -28,7 +31,7 @@ export function fitnessMcp(userId: string, permissions: string[], db: AuthDataba
     "Search saved foods, favourites and consumption history before estimating. Use verified packet nutrition and the usual portion when appropriate, and tell the user when you assume it. For ambiguous branded food, show relevant candidates and ask which one applies. Searching or favouriting never logs food. Save favourites and aliases only when the user requests or confirms the change.",
     "Report saved meal IDs and totals only after successful tool confirmation. Queued Google sync is not proof of a remote upload. Never silently change targets or settings; settings writes need explicit approval and their own permission.",
     "For sleep schedules, recovery, vitals or workouts, call get_health_history for the requested local dates. Sleep sessions include naps and stages; request includeStageIntervals=true for detailed timings for at most 31 days. Exclude ongoing, unprocessed or overlapping sessions from completed totals; missing data is unknown, not inactivity.",
-    "Use returned timezone, sources, processing state and syncedAt. Historical sleep goals are preferences, not measured biological need. Food, wearable and calculated values are estimates, not diagnoses; never invent a Bevel score or muscle-repair percentage.",
+    "Use returned timezone, sources, processing state and syncedAt. Historical sleep goals are preferences, not measured biological need. Food, wearable and calculated values are estimates, not diagnoses; never invent a Bevel score or muscle-repair percentage. Use get_streaks, log_alcohol_checkin, log_body_measurement, and get_training_load when asked about streaks, body stats, or muscle training recency.",
     "Health reads remain accessible with fitness:read regardless of Home visibility or manual nutrition mode. Screen features do not imply MCP access to private physique photos, profile edits or detailed Hevy sets. Phone reminders are opt-in FitnessTrackr PWA notifications, not ChatGPT app notifications. Ordinary backend updates do not require new consent on every call.",
   ].join(" ") });
   const data = nutritionData(db, userId);
@@ -293,6 +296,48 @@ export function fitnessMcp(userId: string, permissions: string[], db: AuthDataba
   register("set_logging_reminders", "Change only this user's opt-in reminder schedule after their explicit request, with confirmation='APPLY'. Phone notification permission must be granted separately in the installed FitnessTrackr app.",
     z.object({ settings: reminderInput, confirmation: z.literal("APPLY") }), ({ settings }) => saveReminderSettings(db, userId, settings),
     { write: true, permission: settingsScope, summarize: () => "reminder schedule" });
+
+  register("get_streaks",
+    "Retrieve food logging and alcohol-free streaks, last drink date, and how the selected date's alcohol status was determined (diary drink, finished food diary with no drinks, or manual check-in).",
+    z.object({ day: z.iso.date().optional() }),
+    ({ day }) => streaksForAccount(db, userId, day),
+    { summarize: ({ day }) => day ?? "today" });
+
+  register("log_alcohol_checkin",
+    "Save or clear an explicit alcohol check-in for a local date (YYYY-MM-DD, today or earlier). drank=false confirms alcohol-free, drank=true logs alcohol, drank=null clears a manual override. Drinks logged in meals automatically count as drank.",
+    alcoholCheckinInput,
+    async (input) => {
+      const updated = await saveAlcoholCheckin(db, userId, input);
+      if (!updated) throw new NutritionError("Cannot log a check-in for a future date.");
+      return updated;
+    },
+    { write: true, summarize: ({ day, drank }) => `${day}: ${drank}` });
+
+  register("log_body_measurement",
+    "Save one or more body measurements (weight in kg, or waist/chest/left-bicep/right-bicep/thigh/calf/neck/shoulders/hips/forearm in cm) for a date (YYYY-MM-DD). Returns updated measurement summary.",
+    logInput,
+    async (input) => {
+      const store = trackerData(db, userId);
+      await store.saveLog(input);
+      const weightEntry = input.values.find((v) => v.key === "weight");
+      let googleSynced = false;
+      if (weightEntry) {
+        const prefs = await data.settings();
+        if (prefs.googleTwoWaySync) {
+          await pushWeightToGoogle(db, userId, {
+            weightKg: weightEntry.value, day: input.date, timezone: prefs.timezone, note: input.note,
+          }).then(() => { googleSynced = true; }).catch(() => null);
+        }
+      }
+      return { saved: true, date: input.date, values: input.values, googleSynced };
+    },
+    { write: true, summarize: ({ date, values }) => `${date}: ${values.map((v) => v.key).join(",")}` });
+
+  register("get_training_load",
+    "Retrieve Cardio & Muscular workload series, recent vs 42-day ratios, muscle training recency/working sets (not tissue recovery %), and recent exercise progression for an inclusive local date range.",
+    historyInput,
+    ({ from, to }) => getTrainingLoadSummary(db, userId, from, to),
+    { summarize: ({ from, to }) => `${from}..${to}` });
 
   return server;
 }

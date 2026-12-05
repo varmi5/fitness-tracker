@@ -145,7 +145,6 @@ export function NutritionView({
 
   const diaryContent = (
     <>
-      <p className="metric-provenance">Food scores are rough heuristics, not medical ratings · missing nutrients stay blank.</p>
       {/* Sleek Bevel Calorie Intake Linear Slider */}
       <CalorieSlider
         title="Calorie Intake"
@@ -214,13 +213,23 @@ export function NutritionView({
         ]}
       />
 
+      {/* 7-Day Energy Balance Scale promoted right below Calories */}
+      <EnergyBalanceScale
+        title="7-Day Energy Balance"
+        avgDeficitKcal={weekSummary.avgDeficit}
+        isBulkMode={isBulkMode}
+        pairedDays={weekSummary.comparableDays}
+        totalDays={weekSummary.totalDays}
+        onClick={() => setSubView("trends")}
+      />
+
       <StreaksPanel day={selectedDay} mealCount={dayView.meals.length} calories={dayView.totals.calories}
         diaryAlcohol={dayView.meals.some(diaryMealContainsAlcohol)} onNotifications={onStreakNotifications} />
 
       {/* Chronological Meal Diary */}
-      <section style={{ display: "grid", gap: ".65rem" }} aria-label="Meal diary">
+      <section style={{ display: "grid", gap: ".55rem" }} aria-label="Meal diary">
         <div className="split-row">
-            <h2 className="section-title">Food Log</h2>
+          <h2 className="section-title">Food Log</h2>
           <span style={{ fontSize: ".8rem", color: "var(--muted)" }}>
             {dayView.meals.length} {dayView.meals.length === 1 ? "meal" : "meals"}
           </span>
@@ -228,8 +237,8 @@ export function NutritionView({
 
         {dayView.meals.length === 0 ? (
           <div className="card">
-            <p className="empty" style={{ padding: "1.4rem 0" }}>
-              No meals logged for {selectedDay}. Unlogged days are excluded from weekly and monthly averages.
+            <p className="empty" style={{ padding: "1.1rem 0" }}>
+              No meals logged for {selectedDay}. Unlogged days are excluded from weekly averages.
             </p>
           </div>
         ) : (
@@ -237,21 +246,46 @@ export function NutritionView({
             const isOpen = Boolean(expanded[meal.id]);
             const method = mealMethodSummary(meal);
             return (
-              <article className="meal-card" key={meal.id}>
-                <div className="meal-head">
-                  <div>
+              <article className="meal-card" key={meal.id} style={{ padding: ".72rem .85rem" }}>
+                <button
+                  type="button"
+                  className="meal-toggle-head"
+                  aria-expanded={isOpen}
+                  onClick={() => setExpanded((p) => ({ ...p, [meal.id]: !isOpen }))}
+                >
+                  <div style={{ minWidth: 0, flex: 1 }}>
                     <div className="meal-title-row">
-                      <span className="pill">
-                        <MealCategoryIcon category={meal.category} size={13} />
+                      <span className="pill" style={{ fontSize: ".68rem", minHeight: "22px", padding: ".05rem .45rem" }}>
+                        <MealCategoryIcon category={meal.category} size={11} />
                         {CATEGORY_LABELS[meal.category]}
                       </span>
-                      {diaryMealContainsAlcohol(meal) && <span className="pill amber-soft">Alcohol</span>}
-                      <span className="num" style={{ fontSize: ".8rem", color: "var(--muted)" }}>
-                        {meal.localTime}
-                      </span>
-                      <strong><span aria-hidden="true">{foodEmoji(meal.name, meal.category)}</span> {meal.name}</strong>
+                      {diaryMealContainsAlcohol(meal) && <span className="pill amber-soft" style={{ fontSize: ".68rem", minHeight: "22px", padding: ".05rem .45rem" }}>Alcohol</span>}
+                      <span className="num" style={{ fontSize: ".74rem", color: "var(--muted)" }}>{meal.localTime}</span>
                     </div>
-                    <div className="meal-meta" style={{ marginTop: ".35rem" }}>
+                    <strong style={{ display: "block", marginTop: ".24rem", fontSize: ".94rem" }}>
+                      <span aria-hidden="true">{foodEmoji(meal.name, meal.category)}</span> {meal.name}
+                    </strong>
+                    <div className="meal-chip-row num">
+                      <span>P {fmtGram(meal.totals.proteinG)}</span>
+                      <span>C {fmtGram(meal.totals.carbsG)}</span>
+                      <span>F {fmtGram(meal.totals.fatG)}</span>
+                      <span>Fib {fmtGram(meal.totals.fibreG)}</span>
+                    </div>
+                  </div>
+                  <div style={{ display: "inline-flex", alignItems: "center", gap: ".35rem", flexShrink: 0 }}>
+                    <div className="meal-kcal">
+                      <strong className="num">{fmtKcal(meal.totals.calories)} kcal</strong>
+                      {meal.totals.calMin != null && meal.totals.calMax != null && (
+                        <small className="num">{fmtKcal(meal.totals.calMin)}–{fmtKcal(meal.totals.calMax)}</small>
+                      )}
+                    </div>
+                    {isOpen ? <ChevronUp size={15} style={{ color: "var(--muted)" }} /> : <ChevronDown size={15} style={{ color: "var(--muted)" }} />}
+                  </div>
+                </button>
+
+                {isOpen && (
+                  <div className="meal-items-box" style={{ marginTop: ".55rem", paddingTop: ".5rem", borderTop: "1px solid var(--border)" }}>
+                    <div className="meal-meta" style={{ marginBottom: ".45rem" }}>
                       <span className={`pill ${method === "weighed" ? "accent-soft" : method === "photo_estimate" ? "amber-soft" : ""}`}>
                         {method === "weighed" ? <ScaleWeighedIcon size={12} /> : <SparklePhotoIcon size={12} />}
                         {METHOD_LABELS[method]}
@@ -259,91 +293,7 @@ export function NutritionView({
                       <span className={`pill score-pill-${meal.qualityScore.grade}`}>
                         {meal.qualityScore.score == null ? "Unassessed" : `Heuristic ${meal.qualityScore.score} · ${meal.qualityScore.grade ?? "—"}`}
                       </span>
-                      <span className="num">P {fmtGram(meal.totals.proteinG)}</span>
-                      <span className="num">Fib {fmtGram(meal.totals.fibreG)}</span>
-                      <span className="num">C {fmtGram(meal.totals.carbsG)}</span>
-                      <span className="num">F {fmtGram(meal.totals.fatG)}</span>
                     </div>
-                  </div>
-                  <div className="meal-kcal">
-                    <strong className="num">{fmtKcal(meal.totals.calories)} kcal</strong>
-                    {meal.totals.calMin != null && meal.totals.calMax != null && (
-                      <small className="num">
-                        {fmtKcal(meal.totals.calMin)}–{fmtKcal(meal.totals.calMax)}
-                      </small>
-                    )}
-                  </div>
-                </div>
-
-                <div className="button-row">
-                  <button
-                    type="button"
-                    className="secondary compact"
-                    aria-expanded={isOpen}
-                    onClick={() => setExpanded((p) => ({ ...p, [meal.id]: !isOpen }))}
-                  >
-                    {isOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-                    {isOpen ? "Hide items" : `Items (${meal.items.length})`}
-                  </button>
-                  <button type="button" className="secondary compact" onClick={() => onEditMeal(meal)}>
-                    Edit
-                  </button>
-                  <button
-                    type="button"
-                    className="secondary compact"
-                    disabled={busy}
-                    onClick={() => onDuplicateMeal(meal.id, selectedDay)}
-                  >
-                    <Copy size={14} /> Duplicate
-                  </button>
-                  <button
-                    type="button"
-                    className="secondary compact"
-                    onClick={() => {
-                      setMovingId(movingId === meal.id ? null : meal.id);
-                      setMoveTargetDay(selectedDay);
-                    }}
-                  >
-                    Move date
-                  </button>
-                  <button
-                    type="button"
-                    className="danger compact"
-                    disabled={busy}
-                    onClick={() => {
-                      if (window.confirm(`Delete "${meal.name}" from ${selectedDay}?`)) {
-                        onDeleteMeal(meal.id, meal.name);
-                      }
-                    }}
-                    aria-label={`Delete ${meal.name}`}
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </div>
-
-                {movingId === meal.id && (
-                  <div className="date-nav" style={{ borderTop: "1px solid var(--border)", paddingTop: ".55rem" }}>
-                    <input
-                      type="date"
-                      value={moveTargetDay}
-                      onChange={(e) => e.target.value && setMoveTargetDay(e.target.value)}
-                    />
-                    <button
-                      type="button"
-                      className="compact"
-                      disabled={busy}
-                      onClick={() => {
-                        onMoveMeal(meal.id, moveTargetDay);
-                        setMovingId(null);
-                      }}
-                    >
-                      Move to {moveTargetDay}
-                    </button>
-                  </div>
-                )}
-
-                {isOpen && (
-                  <div className="meal-items-box">
                     {meal.items.map((item) => (
                       <div className="item-row" key={item.id}>
                         <div>
@@ -380,6 +330,41 @@ export function NutritionView({
                         {meal.notes && <div>Notes: {meal.notes}</div>}
                       </div>
                     )}
+                    <div className="button-row" style={{ marginTop: ".5rem" }}>
+                      <button type="button" className="secondary compact" onClick={() => onEditMeal(meal)}>Edit</button>
+                      <button type="button" className="secondary compact" disabled={busy} onClick={() => onDuplicateMeal(meal.id, selectedDay)}>
+                        <Copy size={14} /> Duplicate
+                      </button>
+                      <button
+                        type="button"
+                        className="secondary compact"
+                        onClick={() => {
+                          setMovingId(movingId === meal.id ? null : meal.id);
+                          setMoveTargetDay(selectedDay);
+                        }}
+                      >
+                        Move date
+                      </button>
+                      <button
+                        type="button"
+                        className="danger compact"
+                        disabled={busy}
+                        onClick={() => {
+                          if (window.confirm(`Delete "${meal.name}" from ${selectedDay}?`)) onDeleteMeal(meal.id, meal.name);
+                        }}
+                        aria-label={`Delete ${meal.name}`}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                    {movingId === meal.id && (
+                      <div className="date-nav" style={{ borderTop: "1px solid var(--border)", paddingTop: ".55rem", marginTop: ".45rem" }}>
+                        <input type="date" value={moveTargetDay} onChange={(e) => e.target.value && setMoveTargetDay(e.target.value)} />
+                        <button type="button" className="compact" disabled={busy} onClick={() => { onMoveMeal(meal.id, moveTargetDay); setMovingId(null); }}>
+                          Move to {moveTargetDay}
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
               </article>
@@ -387,6 +372,7 @@ export function NutritionView({
           })
         )}
       </section>
+      <p className="metric-provenance">Food scores are rough heuristics · missing nutrients stay blank.</p>
     </>
   );
 
@@ -557,18 +543,7 @@ export function NutritionView({
           Loading diary…
         </p>
       ) : (
-        <>
-          {diaryContent}
-          {/* Sleek Visual 7-Day Energy Balance Scale (Tap → Full-Page 7d/30d Trends & Graphs) */}
-          <EnergyBalanceScale
-            title="7-Day Energy Balance"
-            avgDeficitKcal={weekSummary.avgDeficit}
-            isBulkMode={isBulkMode}
-            pairedDays={weekSummary.comparableDays}
-            totalDays={weekSummary.totalDays}
-            onClick={() => setSubView("trends")}
-          />
-        </>
+        <>{diaryContent}</>
       )}
     </>
   );

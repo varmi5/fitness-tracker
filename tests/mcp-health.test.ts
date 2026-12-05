@@ -218,7 +218,7 @@ test("MCP server enforces read vs write scopes and executes meal + energy tools 
 
   const rwListed = (await rwClient.listTools()).tools;
   const rwTools = rwListed.map((t) => t.name);
-  assert.equal(rwTools.length, 19);
+  assert.equal(rwTools.length, 23);
   assert.equal(rwTools.includes("set_nutrition_targets"), false);
   assert.equal(rwTools.includes("set_logging_reminders"), false);
   assert.equal(rwListed.find((t) => t.name === "update_meal")?.annotations?.destructiveHint, true);
@@ -1384,6 +1384,33 @@ test("OpenAI domain verification challenge route requires env configuration, ser
     if (prev === undefined) delete process.env.OPENAI_APPS_CHALLENGE;
     else process.env.OPENAI_APPS_CHALLENGE = prev;
   }
+});
+
+test("MCP streak, body measurement and training load tools enforce scopes and user isolation", async () => {
+  const rwServer = fitnessMcp("M1", ["fitness:read", "fitness:write"], db);
+  const [rwClientT, rwServerT] = InMemoryTransport.createLinkedPair();
+  const rwClient = new Client({ name: "test-extra", version: "1.0.0" });
+  await Promise.all([rwServer.connect(rwServerT), rwClient.connect(rwClientT)]);
+
+  const streaksRes = await rwClient.callTool({ name: "get_streaks", arguments: {} });
+  assert.equal(streaksRes.isError ?? false, false);
+  const measRes = await rwClient.callTool({
+    name: "log_body_measurement",
+    arguments: { date: "2026-11-17", values: [{ key: "weight", value: 74.5 }] },
+  });
+  assert.equal(measRes.isError ?? false, false);
+  const loadRes = await rwClient.callTool({
+    name: "get_training_load",
+    arguments: { from: "2026-11-10", to: "2026-11-17" },
+  });
+  assert.equal(loadRes.isError ?? false, false);
+  const futureCheckin = await rwClient.callTool({
+    name: "log_alcohol_checkin",
+    arguments: { day: "2099-01-01", drank: false },
+  });
+  assert.equal(futureCheckin.isError, true);
+
+  await Promise.all([rwClient.close(), rwServer.close()]);
 });
 
 

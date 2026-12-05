@@ -67,34 +67,63 @@ export function StreaksPanel({ day, mealCount, calories, diaryAlcohol, onNotific
   }
 
   const entry = streaks?.selectedDay === day ? streaks.selectedDrink : null;
-  const alcoholFromDiary = streaks?.selectedDay === day && streaks.selectedDrinkFromDiary;
+  const source = streaks?.selectedDay === day ? streaks.selectedDrinkSource : null;
+  const alcoholFromDiary = source === "diary-alcohol";
+  const autoDiaryFree = source === "diary-auto";
   const canEdit = streaks?.selectedDay === day && day <= streaks.today && !busy;
   const date = new Date(`${day}T12:00:00Z`).toLocaleDateString("en-GB", { month: "short", day: "numeric", timeZone: "UTC" });
 
   return (
     <section className="card streaks-card" aria-label="Streaks">
       <div className="split-row">
-        <h2 className="section-title"><Flame size={18} aria-hidden="true" /> Streaks</h2>
-        <button type="button" className="secondary compact" onClick={onNotifications}>Notifications</button>
+        <div style={{ display: "inline-flex", alignItems: "center", gap: ".55rem", flexWrap: "wrap" }}>
+          <span className="eyebrow" style={{ display: "inline-flex", alignItems: "center", gap: ".3rem" }}>
+            <Flame size={14} aria-hidden="true" style={{ color: "var(--accent)" }} /> Streaks
+          </span>
+          <span className="pill num">{streaks ? `${streaks.foodDays}d food` : "—"}</span>
+          <span className="pill teal-soft num">{streaks ? `${streaks.alcoholFreeDays}d no alcohol` : "—"}</span>
+        </div>
+        <button type="button" className="secondary compact" style={{ minHeight: "30px", padding: ".15rem .55rem", fontSize: ".72rem" }} onClick={onNotifications}>Alerts</button>
       </div>
-      <div className="streaks-counts">
-        <div><strong className="num">{streaks ? `${streaks.foodDays}d` : "—"}</strong><span>Food logging</span></div>
-        <div><strong className="num">{streaks ? `${streaks.alcoholFreeDays}d` : "—"}</strong><span>Alcohol-free</span></div>
+      <div className="split-row" style={{ gap: ".4rem" }}>
+        <button type="button" className="secondary compact" style={{ minHeight: "34px", fontSize: ".78rem" }} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {alcoholFromDiary
+            ? `Alcohol in diary · ${date}`
+            : autoDiaryFree
+              ? `Alcohol-free (from diary) · ${date}`
+              : entry === false
+                ? `Alcohol-free · ${date}`
+                : entry === true
+                  ? `Drank · ${date}`
+                  : `Alcohol check-in · ${date}`}
+        </button>
+        {streaks?.lastDrink && (
+          <span className="num" style={{ fontSize: ".72rem", color: "var(--muted)" }}>
+            Last drink {streaks.daysSinceDrink === 0 ? "today" : `${streaks.daysSinceDrink}d ago`}
+          </span>
+        )}
       </div>
-      <button type="button" className="secondary compact" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-        {alcoholFromDiary ? `Alcohol in diary · ${date}` : `Alcohol check-in for ${date}`}
-      </button>
       {expanded && (
         <div className="streaks-checkin">
-          {alcoholFromDiary ? <p className="metric-provenance">Counted from your food diary. Edit or remove the drink there to correct this check-in.</p> : <div className="button-row" role="group" aria-label={`Alcohol check-in for ${date}`}>
-            <button type="button" className={entry === false ? "compact" : "secondary compact"} aria-pressed={entry === false}
-              disabled={!canEdit} onClick={() => void save(false)}>Alcohol-free</button>
-            <button type="button" className={entry === true ? "compact" : "secondary compact"} aria-pressed={entry === true}
-              disabled={!canEdit} onClick={() => void save(true)}>Log alcohol</button>
-            {entry !== null && <button type="button" className="secondary compact" disabled={!canEdit} onClick={() => void save(null)}>Clear</button>}
-          </div>}
-          <p className="metric-provenance">Alcohol-free streaks count consecutive days you check in.</p>
-          {streaks?.lastDrink && <p className="metric-provenance">Last drink logged {streaks.lastDrink}{streaks.daysSinceDrink === 0 ? " · today" : ` · ${streaks.daysSinceDrink}d ago`}</p>}
+          {alcoholFromDiary ? (
+            <p className="metric-provenance">Counted from your MCP/food diary drink. Edit or delete the drink to change.</p>
+          ) : autoDiaryFree ? (
+            <div className="split-row" style={{ gap: ".5rem", flexWrap: "wrap" }}>
+              <span className="metric-provenance" style={{ margin: 0 }}>Auto-marked alcohol-free from your {date} food diary.</span>
+              <button type="button" className="secondary compact" disabled={!canEdit} onClick={() => void save(true)}>Log alcohol</button>
+            </div>
+          ) : (
+            <>
+              <div className="button-row" role="group" aria-label={`Alcohol check-in for ${date}`}>
+                <button type="button" className={entry === false ? "compact" : "secondary compact"} aria-pressed={entry === false}
+                  disabled={!canEdit} onClick={() => void save(false)}>Alcohol-free</button>
+                <button type="button" className={entry === true ? "compact" : "secondary compact"} aria-pressed={entry === true}
+                  disabled={!canEdit} onClick={() => void save(true)}>Log alcohol</button>
+                {entry !== null && <button type="button" className="secondary compact" disabled={!canEdit} onClick={() => void save(null)}>Clear</button>}
+              </div>
+              <p className="metric-provenance">Finished tracked days with no drinks auto-count; MCP/diary drinks auto-reset.</p>
+            </>
+          )}
         </div>
       )}
       {message && <div className="split-row">

@@ -3176,3 +3176,14 @@ button.is-copied {
 .strain-split-bar { display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: var(--track); }
 .strain-split-bar > i { display: block; height: 100%; }
 .strain-split-legend { display: flex; flex-wrap: wrap; gap: .3rem .8rem; font-size: .72rem; color: var(--muted); }
+
+/* Uniform compact Body metrics grid & sleek collapsible Nutrition meals */
+.body-metric-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
+.body-metric-tile { display: grid; gap: .24rem; padding: .72rem .8rem !important; min-height: 88px; align-content: space-between; text-align: left; }
+.body-metric-val { font-size: 1.28rem; font-weight: 700; letter-spacing: -.03em; line-height: 1.1; color: var(--text); }
+.body-metric-val small { font-size: .74rem; font-weight: 560; color: var(--muted); }
+.body-metric-sub { display: flex; justify-content: space-between; align-items: center; gap: .35rem; font-size: .72rem; color: var(--muted); }
+.meal-toggle-head { display: flex; align-items: flex-start; justify-content: space-between; gap: .65rem; width: 100%; padding: 0; background: transparent; color: var(--text); text-align: left; box-shadow: none; font-weight: 400; white-space: normal; }
+.meal-toggle-head:active { transform: none; }
+.meal-chip-row { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .32rem; font-size: .72rem; color: var(--muted); }
+.meal-chip-row span { background: var(--surface-soft); padding: .12rem .42rem; border-radius: 999px; }
