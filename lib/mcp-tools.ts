@@ -27,14 +27,22 @@ import { alcoholCheckinInput, saveAlcoholCheckin, streaksForAccount } from "./st
 import { logInput, trackerData } from "./tracker-data";
 import { getTrainingLoadSummary } from "./training-load";
 
-export function fitnessMcp(userId: string, permissions: string[], db: AuthDatabase = getDatabase()) {
+export function fitnessMcp(userId: string, permissions: string[], db: AuthDatabase = getDatabase(), serverOrigin?: string) {
   const listing = pluginManifest.extensions["com.openai"].interface;
-  const icon = new URL("/icon-512.png", listing.websiteURL);
-  icon.searchParams.set("v", pluginManifest.version);
+  const iconOrigin = serverOrigin ?? listing.websiteURL;
+  const makeIcon = (path: string) => {
+    const u = new URL(path, iconOrigin);
+    u.searchParams.set("v", pluginManifest.version);
+    return u.toString();
+  };
   const server = new McpServer({
     name: "mcp-logger", title: listing.displayName, version: pluginManifest.version,
-    description: pluginManifest.description, websiteUrl: listing.websiteURL,
-    icons: [{ src: icon.toString(), mimeType: "image/png", sizes: ["512x512"] }],
+    description: pluginManifest.description, websiteUrl: serverOrigin ? new URL("/connect", iconOrigin).toString() : listing.websiteURL,
+    icons: [
+      { src: makeIcon("/icon-512.png"), mimeType: "image/png", sizes: ["512x512"] },
+      { src: makeIcon("/icon-192.png"), mimeType: "image/png", sizes: ["192x192"] },
+      { src: makeIcon("/icon.svg"), mimeType: "image/svg+xml", sizes: ["any"] },
+    ],
   }, { instructions: [
     "Use only this authenticated user's database records and timezone. For a usual food, search saved/frequent foods first; today's portion may differ.",
     "Log food only when requested, reuse an intent-specific idempotency key on retries, and append to the exact existing meal rather than duplicating it. Pass an explicit date/time for yesterday or another specified time. Confirm a plausible duplicate as an additional serving or correction only when unclear.",

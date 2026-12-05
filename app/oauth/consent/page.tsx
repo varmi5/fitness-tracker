@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { scopes } from "../../../lib/mcp-config";
 import { getAuth, getAuthConfig, getDatabase } from "../../../lib/runtime";
 import { oauthClient } from "../../../lib/schema";
+import { McpBrandMark } from "../../../components/icons";
 import { ConsentForm } from "./form";
 
 export const dynamic = "force-dynamic";
@@ -20,6 +21,10 @@ export default async function Consent({ searchParams }: { searchParams: Promise<
   if (!client) notFound();
   const requested = query.scope.split(" ").filter((entry) => scopes.includes(entry));
   return <main className="auth-card">
+    <div className="brand-lockup" style={{ marginBottom: ".4rem" }}>
+      <span className="brand-badge" aria-hidden="true"><McpBrandMark size={24} /></span>
+      <span>FitnessTrackr</span>
+    </div>
     <h1>Connect FitnessTrackr</h1>
     <p>Signed in as {viewer.user.email}</p>
     <p>{client.name || "The connected app"} is requesting access to FitnessTrackr:</p>

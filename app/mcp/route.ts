@@ -41,7 +41,8 @@ async function handle(request: Request) {
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
   });
-  const server = fitnessMcp(identity.userId, identity.scopes);
+  const mcpOrigin = new URL(config.mcpBaseURL ?? config.baseURL).origin;
+  const server = fitnessMcp(identity.userId, identity.scopes, undefined, mcpOrigin);
   try {
     await server.connect(transport);
     const response = await transport.handleRequest(normalizedRequest);
