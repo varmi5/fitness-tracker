@@ -77,8 +77,11 @@ export function OpenSignup({ siteKey, invite, signInHref }: { siteKey: string; i
 
   if (submittedEmail) return <>
     <h1>Check your email</h1>
-    <p>If <strong className="wrap-anywhere">{submittedEmail}</strong> still needs verifying, look for a FitnessTrackr code in your inbox or spam.</p>
-    <VerificationEmail email={submittedEmail} onVerified={() => setVerified(true)} />
+    <p>Look for a verification code or sign-in instructions at <strong className="wrap-anywhere">{submittedEmail}</strong>.</p>
+    <VerificationEmail email={submittedEmail} onVerified={(signedIn) => {
+      if (signedIn) location.replace("/");
+      else setVerified(true);
+    }} />
     <div className="verification-actions">
       <span>Already verified?</span>
       <Link href={signInHref}>Sign in</Link>

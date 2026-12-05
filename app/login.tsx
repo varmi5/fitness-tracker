@@ -93,7 +93,11 @@ export function Login({ signup, oauth = false, fromPublicHome = false, returnToP
     </div>
     <p aria-live="polite" className={message ? undefined : "sr-only"}>{message}</p>
     {verificationAddress && <>
-      <VerificationEmail email={verificationAddress} onVerified={() => {
+      <VerificationEmail email={verificationAddress} onVerified={(signedIn) => {
+        if (signedIn && !oauth) {
+          finishSignIn();
+          return;
+        }
         setVerificationAddress("");
         setMessage("Email verified. Sign in to continue.");
       }} />

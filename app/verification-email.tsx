@@ -4,7 +4,7 @@ import { OTPInput, REGEXP_ONLY_DIGITS } from "input-otp";
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { authClient } from "../lib/auth-client";
 
-export function VerificationEmail({ email, onVerified }: { email: string; onVerified: () => void }) {
+export function VerificationEmail({ email, onVerified }: { email: string; onVerified: (signedIn: boolean) => void }) {
   const codeFieldId = useId();
   const codeHintId = useId();
   const [code, setCode] = useState("");
@@ -26,9 +26,11 @@ export function VerificationEmail({ email, onVerified }: { email: string; onVeri
     try {
       const result = await authClient.emailOtp.verifyEmail({ email, otp: code });
       if (result.data?.status) {
-        onVerified();
+        onVerified(Boolean(result.data.token));
       } else if (result.error?.status === 429) {
         setMessage("Too many tries. Wait a minute and try again.");
+      } else if (result.error?.code === "EMAIL_ALREADY_VERIFIED") {
+        setMessage("This email is already verified. Sign in to continue.");
       } else if (result.error?.code === "TOO_MANY_ATTEMPTS" || result.error?.code === "OTP_EXPIRED") {
         setMessage("This code can no longer be used. Request a new one.");
       } else if (result.error?.status && result.error.status >= 500) {

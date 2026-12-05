@@ -1,12 +1,13 @@
 import { oauthProvider } from "@better-auth/oauth-provider";
 import { passkey } from "@better-auth/passkey";
 import { betterAuth } from "better-auth";
+import { APIError } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { emailOTP, jwt } from "better-auth/plugins";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { allowedMcpCallback, mcpResource, scopes } from "./mcp-config";
 import * as schema from "./schema";
-import { withVerificationEmailCooldown } from "./signup-config";
+import { withSignupEmailCooldown } from "./signup-config";
 
 export type AuthDatabase = PgDatabase<PgQueryResultHKT, typeof schema>;
 const VERIFICATION_CODE_MINUTES = 10;
@@ -75,16 +76,29 @@ export function createAuth(db: AuthDatabase, config: AuthConfig, creatingOwner =
     },
   };
 
-  async function sendVerificationFor({ id, email, emailVerified }: {
+  type SignupUser = {
     id: string;
     email?: string;
     emailVerified: boolean;
-  }): Promise<void> {
+  };
+
+  async function sendVerificationFor({ id, email, emailVerified }: SignupUser): Promise<void> {
     if (!email || emailVerified) return;
-    await withVerificationEmailCooldown(db, id, async () => {
+    await withSignupEmailCooldown(db, id, "verification", async () => {
       const code: string = await auth.api.createVerificationOTP({ body: { email, type: "email-verification" } });
       await sendVerificationCode(email, code);
     });
+  }
+
+  async function sendExistingAccountEmail(user: SignupUser) {
+    const sendEmail = config.sendEmail;
+    const { id, email, emailVerified } = user;
+    if (!sendEmail || !email) return;
+    if (!emailVerified) return sendVerificationFor(user);
+
+    await withSignupEmailCooldown(db, id, "existingAccount", () =>
+      sendEmail(email, "Sign in to your FitnessTrackr account",
+        `There’s already a FitnessTrackr account for this email address.\n\nSign in at ${primaryOrigin} using the password you originally chose. If you’ve forgotten it, select Forgot password? on the sign-in page.\n\nIf you didn’t try to sign up, you can ignore this email.`));
   }
 
   const auth = betterAuth({
@@ -102,11 +116,17 @@ export function createAuth(db: AuthDatabase, config: AuthConfig, creatingOwner =
     emailAndPassword: { enabled: true, disableSignUp: !creatingOwner && !allowMemberSignup,
       revokeSessionsOnPasswordReset: true,
       requireEmailVerification: config.mode !== "closed",
-      onExistingUserSignUp: config.sendEmail ? ({ user }) => sendVerificationFor(user) : undefined,
+      onExistingUserSignUp: config.sendEmail ? ({ user }) => sendExistingAccountEmail(user) : undefined,
       sendResetPassword: config.sendEmail ? ({ user, url }) => config.sendEmail!(user.email, "Reset your FitnessTrackr password", url) : undefined },
     emailVerification: config.sendEmail ? {
       sendOnSignUp: true,
       sendOnSignIn: false,
+      autoSignInAfterVerification: true,
+      beforeEmailVerification: async (user) => {
+        if (user.emailVerified) {
+          throw APIError.fromStatus("BAD_REQUEST", { code: "EMAIL_ALREADY_VERIFIED", message: "This email is already verified." });
+        }
+      },
       sendVerificationEmail: ({ user }) => sendVerificationFor(user),
     } : undefined,
     plugins: [

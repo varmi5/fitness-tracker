@@ -38,15 +38,22 @@ export async function sendEmail(to: string, subject: string, text: string) {
   }
 }
 
-export async function withVerificationEmailCooldown(
+const signupEmailCooldowns = {
+  verification: { prefix: "fitness:verification-email", duration: 60_000 },
+  existingAccount: { prefix: "fitness:existing-account-email", duration: 3_600_000 },
+};
+
+export async function withSignupEmailCooldown(
   db: AuthDatabase,
   userId: string,
+  purpose: keyof typeof signupEmailCooldowns,
   send: () => Promise<void>,
 ) {
-  // Claim the cooldown before generating a code so a skipped resend cannot replace it.
-  const id = `fitness:verification-email:${userId}`;
+  // Claim before generating a code so a skipped resend cannot replace it.
+  const { prefix, duration } = signupEmailCooldowns[purpose];
+  const id = `${prefix}:${userId}`;
   const now = new Date();
-  const expiresAt = new Date(now.getTime() + 60_000);
+  const expiresAt = new Date(now.getTime() + duration);
   const [claim] = await db.insert(verification)
     .values({ id, identifier: id, value: "", expiresAt, createdAt: now, updatedAt: now })
     .onConflictDoUpdate({
@@ -62,7 +69,7 @@ export async function withVerificationEmailCooldown(
   } catch {
     await db.delete(verification).where(and(eq(verification.id, id), eq(verification.updatedAt, now)));
     // Public resend still gives the same response for every address.
-    console.warn("A verification email could not be submitted for delivery");
+    console.warn("A signup email could not be submitted for delivery", { purpose });
   }
 }
 

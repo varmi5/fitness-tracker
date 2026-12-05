@@ -219,15 +219,20 @@ try {
     { "cf-connecting-ip": "198.51.100.43" });
   assert.equal(verified.status, 200);
   assert.equal((await verified.json()).status, true);
-  assert.equal(verified.headers.get("set-cookie"), null);
-  const memberSignIn = await post("/api/auth/sign-in/email", { email: member.email, password });
-  assert.equal(memberSignIn.status, 200);
-  let memberCookie = memberSignIn.headers.getSetCookie().map((header) => header.split(";")[0]).join("; ");
+  let memberCookie = verified.headers.getSetCookie().map((header) => header.split(";")[0]).join("; ");
   assert.ok(memberCookie);
+  const verifiedSession = await fetch(url("/api/auth/get-session"), { headers: { Cookie: memberCookie } });
+  assert.equal((await verifiedSession.json()).user.email, member.email);
   assert.equal((await post("/api/nutrition", { action: "sync-garmin-personal" }, { Cookie: memberCookie })).status, 403);
   const memberImportDay = await (await fetch(url("/api/nutrition?day=2026-10-13"), { headers: { Cookie: memberCookie } })).json();
   assert.deepEqual(memberImportDay.meals, []);
-  console.log("Public and repeat signup, bot challenge replay protection, cross-device code verification and verified sign-in passed with simulated providers.");
+  const existingSignup = await register("already-verified-challenge");
+  assert.equal(existingSignup.status, 200);
+  assert.equal(existingSignup.headers.get("set-cookie"), null);
+  const signInEmail = JSON.parse(await readFile(verificationFile, "utf8"));
+  assert.equal(signInEmail.to, member.email);
+  assert.equal(signInEmail.subject, "Sign in to your FitnessTrackr account");
+  console.log("Public and repeat signup, bot challenge replay protection, and cross-device verification with a signed-in session passed with simulated providers.");
 
   const resetPage = await fetch(url("/reset-password"));
   assert.equal(resetPage.status, 200);

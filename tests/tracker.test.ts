@@ -154,19 +154,18 @@ test("new members must verify their address before signing in, and cannot choose
   const baseURL = "http://localhost:3000";
   const email = "member@example.test";
   const password = randomBytes(24).toString("hex");
-  const messages: Array<{ recipient: string; text: string }> = [];
+  const messages: Array<{ recipient: string; subject: string; text: string }> = [];
   let failNextSend = false;
   const config = {
     baseURL,
     mode: "invite",
     secret: randomBytes(32).toString("hex"),
     sendEmail: async (recipient: string, subject: string, text: string) => {
-      assert.equal(subject, "Your FitnessTrackr verification code");
       if (failNextSend) {
         failNextSend = false;
         throw new Error("Simulated provider failure");
       }
-      messages.push({ recipient, text });
+      messages.push({ recipient, subject, text });
     },
   };
   const registration = createAuth(db, config, false, true);
@@ -185,6 +184,7 @@ test("new members must verify their address before signing in, and cannot choose
   assert.equal(signup.headers.get("set-cookie"), null);
   assert.equal(messages.length, 1);
   assert.equal(messages[0].recipient, email);
+  assert.equal(messages[0].subject, "Your FitnessTrackr verification code");
   assert.doesNotMatch(messages[0].text, /https?:\/\//);
   const firstCode = messages[0].text.match(/\b[0-9]{6}\b/)?.[0];
   assert.ok(firstCode);
@@ -229,7 +229,10 @@ test("new members must verify their address before signing in, and cannot choose
   assert.equal((await (await verify(wrongCode)).json()).code, "INVALID_OTP");
   const verification = await verify(latestCode, "192.0.2.13");
   assert.equal(verification.status, 200);
-  assert.equal(verification.headers.get("set-cookie"), null);
+  const cookie = verification.headers.getSetCookie().map((header) => header.split(";")[0]).join("; ");
+  assert.ok(cookie);
+  const session = await regularAuth.handler(new Request(baseURL + "/api/auth/get-session", { headers: { Cookie: cookie } }));
+  assert.equal((await session.json()).user.id, member.id);
   assert.equal((await verify(latestCode)).status, 400);
   assert.equal((await regularAuth.handler(post("/sign-in/email-otp", { email, otp: latestCode }))).status, 404);
   const verified = await regularAuth.handler(post("/sign-in/email", credentials));
@@ -237,12 +240,22 @@ test("new members must verify their address before signing in, and cannot choose
   assert.ok(verified.headers.get("set-cookie"));
   const inactive = await Promise.all([resend("192.0.2.4"), resend("192.0.2.5", "missing@example.test")]);
   for (const response of inactive) assert.deepEqual(await response.json(), { status: true });
-  await pg.query("update verification set expires_at = now() - interval '1 minute' where id = $1",
-    [`fitness:verification-email:${member.id}`]);
   const alreadyVerified = await registration.handler(post("/sign-up/email", details, "192.0.2.8"));
   assert.equal(alreadyVerified.status, 200);
   assert.equal(alreadyVerified.headers.get("set-cookie"), null);
-  assert.equal(messages.length, 2);
+  assert.equal((await alreadyVerified.json()).user.emailVerified, false);
+  assert.equal(messages.length, 3);
+  assert.equal(messages[2].recipient, email);
+  assert.equal(messages[2].subject, "Sign in to your FitnessTrackr account");
+  assert.match(messages[2].text, /Forgot password/);
+  assert.doesNotMatch(messages[2].text, /\b[0-9]{6}\b/);
+  assert.equal((await registration.handler(post("/sign-up/email", details, "192.0.2.9"))).status, 200);
+  assert.equal(messages.length, 3);
+
+  const staleCode = await regularAuth.api.createVerificationOTP({ body: { email, type: "email-verification" } });
+  const stale = await verify(staleCode, "192.0.2.15");
+  assert.equal((await stale.json()).code, "EMAIL_ALREADY_VERIFIED");
+  assert.equal(stale.headers.get("set-cookie"), null);
 
   const legacyEmail = "legacy-member@example.test";
   const legacySignup = await registration.handler(post("/sign-up/email", { ...details, email: legacyEmail }));
