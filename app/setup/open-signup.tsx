@@ -1,6 +1,7 @@
 "use client";
 
 import Script from "next/script";
+import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { VerificationEmail } from "../verification-email";
 
@@ -16,7 +17,7 @@ interface Turnstile {
   remove(id: string): void;
 }
 
-export function OpenSignup({ siteKey, invite }: { siteKey: string; invite: boolean }) {
+export function OpenSignup({ siteKey, invite, signInHref }: { siteKey: string; invite: boolean; signInHref: string }) {
   const box = useRef<HTMLDivElement>(null);
   const widget = useRef<string | undefined>(undefined);
   const [ready, setReady] = useState(false);
@@ -68,15 +69,26 @@ export function OpenSignup({ siteKey, invite }: { siteKey: string; invite: boole
     }
   }
 
-  if (verified) return <p role="status">Email verified. You can sign in now.</p>;
+  if (verified) return <>
+    <h1>Email verified</h1>
+    <p role="status">Your account is ready.</p>
+    <Link href={signInHref}>Continue to sign in</Link>
+  </>;
 
   if (submittedEmail) return <>
-    <p role="status">If <strong className="wrap-anywhere">{submittedEmail}</strong> still needs verification, enter the code from your inbox or spam folder. Already verified? Sign in below.</p>
+    <h1>Check your email</h1>
+    <p>If <strong className="wrap-anywhere">{submittedEmail}</strong> still needs verifying, look for a FitnessTrackr code in your inbox or spam.</p>
     <VerificationEmail email={submittedEmail} onVerified={() => setVerified(true)} />
-    <button type="button" className="secondary wide" onClick={() => setSubmittedEmail("")}>Use a different email</button>
+    <div className="verification-actions">
+      <span>Already verified?</span>
+      <Link href={signInHref}>Sign in</Link>
+    </div>
+    <button type="button" className="verification-text-button" onClick={() => setSubmittedEmail("")}>Use a different email</button>
   </>;
 
   return <>
+    <h1>Create your FitnessTrackr account</h1>
+    <p>Already have an account? <Link href={signInHref}>Sign in</Link></p>
     {invite && <p>Enter the invite code you received, then verify your email to sign in.</p>}
     <form onSubmit={submit} method="post">
       <Script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" onReady={() => setReady(true)}
@@ -88,6 +100,6 @@ export function OpenSignup({ siteKey, invite }: { siteKey: string; invite: boole
       <div ref={box} />
       <button disabled={busy || !token}>Create account</button>
     </form>
-    <p role="status">{message}</p>
+    <p role="status" className={message ? undefined : "sr-only"}>{message}</p>
   </>;
 }

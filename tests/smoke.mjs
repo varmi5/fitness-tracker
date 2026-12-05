@@ -193,9 +193,17 @@ try {
 
   const signup = await register("valid-challenge");
   assert.equal(signup.status, 200);
-  assert.equal((await signup.json()).user.role, "member");
+  const registered = (await signup.json()).user;
+  assert.equal(registered.role, "member");
   assert.equal(signup.headers.get("set-cookie"), null);
   assert.equal((await register("valid-challenge", { ...member, email: "another@example.test" })).status, 403);
+  assert.equal(JSON.parse(await readFile(verificationFile, "utf8")).to, member.email);
+  await rm(verificationFile);
+  await db.query("update verification set expires_at = now() - interval '1 minute' where id = $1",
+    [`fitness:verification-email:${registered.id}`]);
+  const repeatedSignup = await register("repeat-challenge");
+  assert.equal(repeatedSignup.status, 200);
+  assert.equal(repeatedSignup.headers.get("set-cookie"), null);
 
   const denied = await post("/api/auth/sign-in/email", { email: member.email, password });
   assert.equal(denied.status, 403);
@@ -219,7 +227,7 @@ try {
   assert.equal((await post("/api/nutrition", { action: "sync-garmin-personal" }, { Cookie: memberCookie })).status, 403);
   const memberImportDay = await (await fetch(url("/api/nutrition?day=2026-10-13"), { headers: { Cookie: memberCookie } })).json();
   assert.deepEqual(memberImportDay.meals, []);
-  console.log("Public signup, bot challenge replay protection, cross-device code verification and verified sign-in passed with simulated providers.");
+  console.log("Public and repeat signup, bot challenge replay protection, cross-device code verification and verified sign-in passed with simulated providers.");
 
   const resetPage = await fetch(url("/reset-password"));
   assert.equal(resetPage.status, 200);

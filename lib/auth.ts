@@ -75,6 +75,18 @@ export function createAuth(db: AuthDatabase, config: AuthConfig, creatingOwner =
     },
   };
 
+  async function sendVerificationFor({ id, email, emailVerified }: {
+    id: string;
+    email?: string;
+    emailVerified: boolean;
+  }): Promise<void> {
+    if (!email || emailVerified) return;
+    await withVerificationEmailCooldown(db, id, async () => {
+      const code: string = await auth.api.createVerificationOTP({ body: { email, type: "email-verification" } });
+      await sendVerificationCode(email, code);
+    });
+  }
+
   const auth = betterAuth({
     baseURL:
       allowedOrigins.length > 1
@@ -90,17 +102,12 @@ export function createAuth(db: AuthDatabase, config: AuthConfig, creatingOwner =
     emailAndPassword: { enabled: true, disableSignUp: !creatingOwner && !allowMemberSignup,
       revokeSessionsOnPasswordReset: true,
       requireEmailVerification: config.mode !== "closed",
+      onExistingUserSignUp: config.sendEmail ? ({ user }) => sendVerificationFor(user) : undefined,
       sendResetPassword: config.sendEmail ? ({ user, url }) => config.sendEmail!(user.email, "Reset your FitnessTrackr password", url) : undefined },
     emailVerification: config.sendEmail ? {
       sendOnSignUp: true,
       sendOnSignIn: false,
-      sendVerificationEmail: async ({ user: { id, email } }): Promise<void> => {
-        if (!email) return;
-        await withVerificationEmailCooldown(db, id, async () => {
-          const code: string = await auth.api.createVerificationOTP({ body: { email, type: "email-verification" } });
-          await sendVerificationCode(email, code);
-        });
-      },
+      sendVerificationEmail: ({ user }) => sendVerificationFor(user),
     } : undefined,
     plugins: [
       allowedOrigins.length > 1

@@ -210,9 +210,15 @@ test("new members must verify their address before signing in, and cannot choose
     [`fitness:verification-email:${member.id}`, `email-verification-otp-${email}`]);
   assert.equal((await (await verify(firstCode)).json()).code, "OTP_EXPIRED");
   failNextSend = true;
-  assert.deepEqual(await (await resend()).json(), { status: true });
+  const failedRepeat = await registration.handler(post("/sign-up/email", details, "192.0.2.6"));
+  assert.equal(failedRepeat.status, 200);
+  assert.equal(failedRepeat.headers.get("set-cookie"), null);
   assert.equal(messages.length, 1);
 
+  const recovered = await registration.handler(post("/sign-up/email", details, "192.0.2.7"));
+  assert.equal(recovered.status, 200);
+  assert.equal(recovered.headers.get("set-cookie"), null);
+  assert.equal(messages.length, 2);
   const retries = await Promise.all([resend("192.0.2.2"), resend("192.0.2.3")]);
   for (const retry of retries) assert.deepEqual(await retry.json(), { status: true });
   assert.equal(messages.length, 2);
@@ -231,6 +237,11 @@ test("new members must verify their address before signing in, and cannot choose
   assert.ok(verified.headers.get("set-cookie"));
   const inactive = await Promise.all([resend("192.0.2.4"), resend("192.0.2.5", "missing@example.test")]);
   for (const response of inactive) assert.deepEqual(await response.json(), { status: true });
+  await pg.query("update verification set expires_at = now() - interval '1 minute' where id = $1",
+    [`fitness:verification-email:${member.id}`]);
+  const alreadyVerified = await registration.handler(post("/sign-up/email", details, "192.0.2.8"));
+  assert.equal(alreadyVerified.status, 200);
+  assert.equal(alreadyVerified.headers.get("set-cookie"), null);
   assert.equal(messages.length, 2);
 
   const legacyEmail = "legacy-member@example.test";
