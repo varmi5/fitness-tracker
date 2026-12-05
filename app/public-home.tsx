@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowDown, ArrowDownUp, ArrowRight, ArrowUpRight, Dumbbell, HeartPulse, MessageCircle, Smartphone, Utensils } from "lucide-react";
+import { ArrowDown, ArrowDownUp, ArrowRight, ArrowUpRight, Bot, Dumbbell, HeartPulse, Smartphone, Utensils } from "lucide-react";
 import { McpBrandMark } from "../components/icons";
 import { ExampleGallery } from "./example-gallery";
 import styles from "./public-home.module.css";
@@ -20,7 +20,9 @@ export function PublicHome({ signup }: { signup: boolean }) {
         <section className={styles.hero} aria-labelledby="welcome-title">
           <div className={styles.heroCopy}>
             <h1 id="welcome-title">Track your food, training <span>and recovery.</span></h1>
-            <p>Log what you ate in ChatGPT. Pull in your Hevy workouts and see your wearable data alongside them.</p>
+            <p>
+              Log meals from a message or photo in ChatGPT, Claude, Gemini, or Meta. Sync your Hevy workouts and wearable data alongside them, or just track food and phone steps.
+            </p>
             <div className={styles.heroActions}>
               <Link href={signup ? "/setup" : "/sign-in"} className={styles.primary}>
                 {signup ? "Create an account" : "Sign in"} <ArrowRight size={18} aria-hidden="true" />
@@ -28,47 +30,72 @@ export function PublicHome({ signup }: { signup: boolean }) {
               <a href="#examples" className={styles.secondary}>See how it works <ArrowDown size={17} aria-hidden="true" /></a>
             </div>
           </div>
-          <div className={styles.connectionMap} role="img" aria-label="Google Health, Apple Health via the iPhone companion beta, and Hevy send data to FitnessTrackr. ChatGPT can read data and log meals with your permission.">
+
+          <div
+            className={styles.connectionMap}
+            role="img"
+            aria-label="Google Health, Apple Health or Garmin, and Hevy connect to FitnessTrackr. ChatGPT, Claude, Gemini, and Meta can read data and log meals with your permission."
+          >
             <div className={styles.mapSources} aria-hidden="true">
-              <div><HeartPulse size={17} />Google Health</div>
-              <div><Smartphone size={17} /><span>Apple Health <small>Companion beta</small></span></div>
-              <div><Dumbbell size={17} />Hevy</div>
+              <div>
+                <HeartPulse size={17} />
+                <span>Google Health <small>Fitbit &amp; Android</small></span>
+              </div>
+              <div>
+                <Smartphone size={17} />
+                <span>Apple Health / Garmin <small>Companion &amp; Sync</small></span>
+              </div>
+              <div>
+                <Dumbbell size={17} />
+                <span>Hevy <small>Strength &amp; Muscle Map</small></span>
+              </div>
             </div>
             <span className={styles.mapArrow} aria-hidden="true"><ArrowRight size={18} /></span>
             <div className={styles.mapDestinations} aria-hidden="true">
               <div className={styles.mapFitness}>FitnessTrackr</div>
               <ArrowDownUp size={17} className={styles.mapExchange} />
-              <div className={styles.mapChat}><MessageCircle size={17} />ChatGPT</div>
+              <div className={styles.mapAiCard}>
+                <span className={styles.mapAiTitle}><Bot size={15} /> AI Assistants</span>
+                <div className={styles.mapAiPills}>
+                  <span>ChatGPT</span>
+                  <span>Claude</span>
+                  <span>Gemini</span>
+                  <span>Meta</span>
+                </div>
+              </div>
             </div>
           </div>
         </section>
 
         <section id="examples" className={styles.gallery} aria-labelledby="examples-title">
           <div className={styles.sectionHeading}>
+            <span className={styles.sectionKicker}>Live chat previews</span>
             <h2 id="examples-title">See it in a real chat.</h2>
+            <p className={styles.sectionLead}>Full-screen examples of logging meals, reviewing training with Hevy, and asking for adjustments.</p>
           </div>
           <ExampleGallery />
         </section>
 
         <section id="how-it-works" className={styles.workflow} aria-labelledby="workflow-title">
           <div className={styles.sectionHeading}>
+            <span className={styles.sectionKicker}>Flexible setup</span>
             <h2 id="workflow-title">How it works.</h2>
           </div>
           <ol className={styles.steps}>
             <li>
               <Utensils aria-hidden="true" />
               <h3>Set up your diary</h3>
-              <p>Set your nutrition goals and log your meals. Connect a wearable if you want to see sleep and activity too.</p>
+              <p>Set nutrition goals, log meals, and pick how you track: Fitbit, Apple Health, Garmin, phone steps, or food-only with no wearable needed.</p>
             </li>
             <li>
               <Dumbbell aria-hidden="true" />
               <h3>Sync your Hevy workouts</h3>
-              <p>Open <strong>Settings → Hevy Strength Integration</strong> to connect Hevy or import a CSV or JSON export.</p>
+              <p>Open <strong>Settings → Hevy Strength Integration</strong> to link Hevy or import a CSV or JSON export, with your Muscle Map and load trends.</p>
             </li>
             <li>
-              <MessageCircle aria-hidden="true" />
+              <Bot aria-hidden="true" />
               <h3>Connect your AI</h3>
-              <p>Link ChatGPT, Claude, Gemini, or Meta Muse to log meals from photos and review workouts + sleep together.</p>
+              <p>Link ChatGPT, Claude, Gemini, or Meta to log meals from messages or plate photos and review workouts, food, and recovery together.</p>
               <Link href="/connect">See setup steps <ArrowRight size={16} aria-hidden="true" /></Link>
             </li>
           </ol>

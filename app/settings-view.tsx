@@ -20,6 +20,7 @@ import {
   ChevronDown,
   ChevronRight,
   Database,
+  ExternalLink,
   Fingerprint,
   Flame,
   Layers,
@@ -1404,6 +1405,20 @@ export function SettingsView({
                   Disconnect Hevy
                 </button>
               )}
+            </div>
+
+            <div className="card" style={{ background: "var(--surface-soft)", display: "grid", gap: ".4rem", padding: ".75rem .9rem" }}>
+              <strong style={{ fontSize: ".82rem" }}>Use Hevy&apos;s official MCP for AI workout advice</strong>
+              <ul className="settings-compact-bullets">
+                <li>
+                  Connect <strong>Hevy&apos;s own MCP</strong> alongside FitnessTrackr for tailored workout recommendations, full lifting history, and editing routines directly in Hevy.
+                </li>
+                <li>
+                  <a href="https://www.hevyapp.com/hevy-mcp/" target="_blank" rel="noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: ".28rem" }}>
+                    Official Hevy MCP setup guide <ExternalLink size={12} />
+                  </a>
+                </li>
+              </ul>
             </div>
 
             {onImportHevy && (

@@ -936,6 +936,20 @@ export function OnboardingWizard({
               </div>
             )}
 
+            <div className="card" style={{ background: "var(--surface-soft)", display: "grid", gap: ".4rem", padding: ".75rem .9rem" }}>
+              <strong style={{ fontSize: ".82rem" }}>Optional: Pair with Hevy&apos;s official MCP</strong>
+              <ul className="settings-compact-bullets">
+                <li>
+                  Connect <strong>Hevy&apos;s own MCP</strong> in ChatGPT or Claude for workout recommendations, full lifting history, and editing routines directly in Hevy.
+                </li>
+                <li>
+                  <a href="https://www.hevyapp.com/hevy-mcp/" target="_blank" rel="noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: ".28rem" }}>
+                    View Hevy&apos;s official MCP setup guide <ExternalLink size={12} />
+                  </a>
+                </li>
+              </ul>
+            </div>
+
             <div className="split-row" style={{ gap: ".5rem" }}>
               <button type="button" className="secondary" onClick={() => setStep(2)}>
                 <ChevronLeft size={16} /> Back

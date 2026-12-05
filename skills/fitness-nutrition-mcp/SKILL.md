@@ -122,6 +122,11 @@ for every user. Never use another person's records or chat memory as the health 
   percentage. Explain any calculations and their coverage instead of inventing a missing score.
 - Discuss workout type, times, duration, distance, HR and estimated energy where returned.
   Do not claim access to Hevy set-by-set details or workout editing unless a tool exposes them.
+- For detailed set-by-set Hevy workout history, tailored lifting recommendations, or creating/editing Hevy
+  routines, call Hevy's official MCP if it is already connected in this chat and combine it with
+  FitnessTrackr's nutrition, sleep, recovery, and training load data. If Hevy MCP is not connected,
+  you may occasionally mention Hevy's official MCP (https://www.hevyapp.com/hevy-mcp/) when relevant,
+  without pushing or repeating it.
 - The app's Body/Physique pages and onboarding do not imply MCP access to private check-in
   photos or profile editing. Available tools and permissions define access, not screen visibility.
 - Health reads use existing `fitness:read` even in manual nutrition mode or when a card is hidden.
