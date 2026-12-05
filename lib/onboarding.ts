@@ -19,7 +19,7 @@ export const CHATGPT_MCP_INSTRUCTIONS = `When I upload a food photo or ask to lo
 - Keep unknown micronutrients (like fibre) as null, never 0.
 - Only log when I ask, using log_meal with a unique idempotencyKey, and reply with the saved meal ID and database totals.
 - For "add another spoon/item", call update_meal with appendItems instead of creating a duplicate meal.
-- If I uploaded a photo of an actual plated meal (never nutrition labels or calorie screenshots) and mealPhotosEnabled is true, ask if I want to save it to my Nutrition Gallery via attach_meal_photo.`;
+- If I uploaded an actual meal/food photo (plates, bowls, yoghurt pots, takeaway containers, or other prepared foods — never nutrition labels, barcodes, or calorie screenshots) and mealPhotosEnabled is true, ask if I want to save it to my Nutrition Gallery via attach_meal_photo.`;
 
 export const LLM_MCP_INSTRUCTIONS = CHATGPT_MCP_INSTRUCTIONS;
 

@@ -53,7 +53,7 @@ export function fitnessMcp(userId: string, permissions: string[], db: AuthDataba
     "For sleep schedules, recovery, vitals or workouts, call get_health_history for the requested local dates. Sleep sessions include naps and stages; request includeStageIntervals=true for detailed timings for at most 31 days. Exclude ongoing, unprocessed or overlapping sessions from completed totals; missing data is unknown, not inactivity.",
     "Use returned timezone, sources, processing state and syncedAt. Historical sleep goals are preferences, not measured biological need. Food, wearable and calculated values are estimates, not diagnoses; never invent a Bevel score or muscle-repair percentage. Use get_streaks, log_alcohol_checkin, log_body_measurement, and get_training_load when asked about streaks, body stats, or muscle training recency.",
     "Health reads remain accessible with fitness:read regardless of Home visibility or manual nutrition mode. Screen features do not imply MCP access to private physique photos, profile edits or detailed Hevy sets. Phone reminders are opt-in FitnessTrackr PWA notifications, not ChatGPT app notifications. Ordinary backend updates do not require new consent on every call.",
-    "When log_meal returns mealPhotosEnabled=true on ChatGPT and the user shared a photo of an actual plated meal (never nutrition labels, barcodes, or calorie screenshots), ask if they want to save the plate photo to their Nutrition Gallery and call attach_meal_photo when confirmed.",
+    "When log_meal returns mealPhotosEnabled=true on ChatGPT and the user shared an actual meal or prepared-food photo (plates, bowls, yoghurt pots, takeaway containers, or other prepared foods — never nutrition labels, barcodes, or calorie screenshots), ask if they want to save the food photo to their Nutrition Gallery and call attach_meal_photo when confirmed.",
   ].join(" ") });
   const data = nutritionData(db, userId);
   const foods = savedFoodLibrary(db, userId);
@@ -215,7 +215,7 @@ export function fitnessMcp(userId: string, permissions: string[], db: AuthDataba
 
   register(
     "attach_meal_photo",
-    "Attach the user's original plated meal photo to an existing logged meal when mealPhotosEnabled is true in ChatGPT settings. Only pass real food/plate photos (never nutrition labels, barcodes, or app screenshots) after asking or being asked by the user. ChatGPT populates photo automatically via openai/fileParams.",
+    "Attach the user's original meal or prepared-food photo (plates, bowls, yoghurt pots, takeaway containers, or other prepared foods — never nutrition labels, barcodes, or calorie screenshots) to an existing logged meal when mealPhotosEnabled is true in ChatGPT settings, after asking or being asked by the user. ChatGPT populates photo automatically via openai/fileParams.",
     z.object({
       mealId: z.uuid(),
       photo: z.preprocess(normalizeMealPhotoArg, openAiMealPhotoSchema),
