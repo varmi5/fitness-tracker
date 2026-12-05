@@ -6,6 +6,7 @@ import { jwt } from "better-auth/plugins";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { allowedMcpCallback, mcpResource, scopes } from "./mcp-config";
 import * as schema from "./schema";
+import { sendAccountVerification } from "./signup-config";
 
 export type AuthDatabase = PgDatabase<PgQueryResultHKT, typeof schema>;
 
@@ -70,7 +71,9 @@ export function createAuth(db: AuthDatabase, config: AuthConfig, creatingOwner =
     emailVerification: config.sendEmail ? {
       sendOnSignUp: true,
       sendOnSignIn: true,
-      sendVerificationEmail: ({ user, url }) => config.sendEmail!(user.email, "Verify your FitnessTrackr email", url),
+      sendVerificationEmail: async ({ user: { id, email }, url }) => {
+        if (email) await sendAccountVerification(db, config.sendEmail!, { id, email }, url);
+      },
     } : undefined,
     plugins: [
       allowedOrigins.length > 1

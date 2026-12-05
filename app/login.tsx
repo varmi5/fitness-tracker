@@ -5,6 +5,7 @@ import { useState, type FormEvent } from "react";
 import { Fingerprint } from "lucide-react";
 import { McpBrandMark } from "../components/icons";
 import { authClient } from "../lib/auth-client";
+import { VerificationEmail } from "./verification-email";
 
 export function Login({ signup, oauth = false, fromPublicHome = false, returnToPasskeys = false }: {
   signup: boolean; oauth?: boolean; fromPublicHome?: boolean; returnToPasskeys?: boolean;
@@ -12,6 +13,7 @@ export function Login({ signup, oauth = false, fromPublicHome = false, returnToP
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [reset, setReset] = useState(false);
+  const [verificationAddress, setVerificationAddress] = useState("");
 
   function finishSignIn() {
     if (returnToPasskeys) location.replace("/?tab=Settings&security=passkeys");
@@ -22,12 +24,14 @@ export function Login({ signup, oauth = false, fromPublicHome = false, returnToP
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    const email = String(form.get("email")).trim();
+    setVerificationAddress("");
     setMessage("");
     setBusy(true);
     try {
       if (reset) {
         const result = await authClient.requestPasswordReset({
-          email: String(form.get("email")), redirectTo: `${window.location.origin}/reset-password`,
+          email, redirectTo: `${window.location.origin}/reset-password`,
         });
         setMessage(result.error ? "Could not request a password reset." : "If the account exists, you’ll receive a reset email.");
         return;
@@ -37,7 +41,7 @@ export function Login({ signup, oauth = false, fromPublicHome = false, returnToP
           method: "POST",
           headers: { "Content-Type": "application/json", Accept: "application/json" },
           body: JSON.stringify({
-            email: String(form.get("email")),
+            email,
             password: String(form.get("password")),
             oauth_query: location.search.slice(1),
           }),
@@ -50,14 +54,18 @@ export function Login({ signup, oauth = false, fromPublicHome = false, returnToP
             return;
           }
         }
-        setMessage("Could not connect FitnessTrackr. Check your credentials and restart the connection if needed.");
+        if (data?.code === "EMAIL_NOT_VERIFIED") {
+          setVerificationAddress(email);
+          setMessage("Verify your email before connecting. Check your inbox or spam folder.");
+        } else setMessage("Could not connect FitnessTrackr. Check your credentials and restart the connection if needed.");
         return;
       }
       const result = await authClient.signIn.email({
-        email: String(form.get("email")), password: String(form.get("password")),
+        email, password: String(form.get("password")),
       });
       if (result.error?.code === "EMAIL_NOT_VERIFIED") {
-        setMessage("Verify your email before signing in. Check your inbox for the verification link.");
+        setVerificationAddress(email);
+        setMessage("Verify your email before signing in. Check your inbox or spam folder.");
       } else if (result.error) setMessage("Could not sign in. Check your email and password.");
       else finishSignIn();
     } catch {
@@ -75,7 +83,9 @@ export function Login({ signup, oauth = false, fromPublicHome = false, returnToP
     <h1>{reset ? "Reset password" : oauth ? "Sign in" : "Welcome back"}</h1>
     <p>{reset ? "Enter your email address and we’ll send you a password reset link." : oauth ? "Sign in to connect your FitnessTrackr account." : returnToPasskeys ? "Sign in again to add a passkey to your account." : "Sign in to your nutrition, energy balance, and measurement tracker."}</p>
     <form onSubmit={signIn} method="post">
-      <label>Email<input type="email" name="email" autoComplete="username webauthn" required /></label>
+      <label>Email<input type="email" name="email" autoComplete="username webauthn" required disabled={busy} onChange={() => {
+        if (verificationAddress) { setVerificationAddress(""); setMessage(""); }
+      }} /></label>
       {!reset && <label>Password<input type="password" name="password" autoComplete="current-password" required /></label>}
       <button disabled={busy}>{reset ? "Send reset link" : "Sign in"}</button>
     </form>
@@ -86,8 +96,13 @@ export function Login({ signup, oauth = false, fromPublicHome = false, returnToP
         else if (result.data) finishSignIn();
       } catch { setMessage("Passkey sign-in is unavailable."); }
     }}><Fingerprint size={19} /> Use a passkey</button>}
-    {!oauth && signup && <button type="button" className="secondary wide" onClick={() => { setReset(!reset); setMessage(""); }}>{reset ? "Back to sign in" : "Forgot password?"}</button>}
+    {!oauth && signup && <button type="button" className="secondary wide" onClick={() => {
+      setReset(!reset);
+      setVerificationAddress("");
+      setMessage("");
+    }}>{reset ? "Back to sign in" : "Forgot password?"}</button>}
     <p aria-live="polite">{message}</p>
+    {verificationAddress && <VerificationEmail email={verificationAddress} />}
     {oauth && signup && <Link href="/reset-password">Forgot password?</Link>}
     {!oauth && <Link href="/setup">{signup ? "Create an account" : "Owner setup"}</Link>}
     {fromPublicHome && <Link href="/">Back to home</Link>}

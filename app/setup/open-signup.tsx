@@ -2,6 +2,7 @@
 
 import Script from "next/script";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { VerificationEmail } from "../verification-email";
 
 interface Turnstile {
   render(element: HTMLElement, options: {
@@ -22,12 +23,12 @@ export function OpenSignup({ siteKey, invite }: { siteKey: string; invite: boole
   const [token, setToken] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState(false);
+  const [submittedEmail, setSubmittedEmail] = useState("");
   const turnstile = () => (window as Window & { turnstile?: Turnstile }).turnstile;
 
   useEffect(() => {
     const api = turnstile();
-    if (!ready || done || !box.current || !api) return;
+    if (!ready || submittedEmail || !box.current || !api) return;
     const id = api.render(box.current, {
       sitekey: siteKey,
       action: "signup",
@@ -40,11 +41,12 @@ export function OpenSignup({ siteKey, invite }: { siteKey: string; invite: boole
     });
     widget.current = id;
     return () => { api.remove(id); widget.current = undefined; };
-  }, [ready, siteKey, done]);
+  }, [ready, siteKey, submittedEmail]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
+    const email = String(fields.get("email")).trim();
     const id = widget.current;
     if (!token) { setMessage("Complete the verification challenge first."); return; }
     setBusy(true);
@@ -53,10 +55,10 @@ export function OpenSignup({ siteKey, invite }: { siteKey: string; invite: boole
       const response = await fetch("/api/auth/sign-up/email", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Turnstile-Response": token, "X-Invite-Code": String(fields.get("invite") ?? "") },
-        body: JSON.stringify({ name: fields.get("name"), email: fields.get("email"), password: fields.get("password") }),
+        body: JSON.stringify({ name: fields.get("name"), email, password: fields.get("password") }),
       });
       if (!response.ok) setMessage((await response.json()).message ?? "Signup failed.");
-      else { setDone(true); setMessage("Check your email to verify your account."); }
+      else setSubmittedEmail(email);
     } catch { setMessage("Could not complete signup. Try again."); }
     finally {
       setToken("");
@@ -65,9 +67,15 @@ export function OpenSignup({ siteKey, invite }: { siteKey: string; invite: boole
     }
   }
 
+  if (submittedEmail) return <>
+    <p role="status">If <strong className="wrap-anywhere">{submittedEmail}</strong> still needs verification, look for a link in your inbox or spam folder. Already verified? Sign in below.</p>
+    <VerificationEmail email={submittedEmail} />
+    <button type="button" className="secondary wide" onClick={() => setSubmittedEmail("")}>Use a different email</button>
+  </>;
+
   return <>
-    {invite && !done && <p>Enter the invite code you received, then verify your email to sign in.</p>}
-    {!done && <form onSubmit={submit} method="post">
+    {invite && <p>Enter the invite code you received, then verify your email to sign in.</p>}
+    <form onSubmit={submit} method="post">
       <Script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" onReady={() => setReady(true)}
         onError={() => setMessage("Could not load the verification challenge.")} />
       <label>Name<input name="name" autoComplete="name" required /></label>
@@ -76,7 +84,7 @@ export function OpenSignup({ siteKey, invite }: { siteKey: string; invite: boole
       {invite && <label>Invite code<input name="invite" type="password" autoComplete="off" required /></label>}
       <div ref={box} />
       <button disabled={busy || !token}>Create account</button>
-    </form>}
+    </form>
     <p role="status">{message}</p>
   </>;
 }
