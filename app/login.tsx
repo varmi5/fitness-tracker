@@ -56,7 +56,7 @@ export function Login({ signup, oauth = false, fromPublicHome = false, returnToP
         }
         if (data?.code === "EMAIL_NOT_VERIFIED") {
           setVerificationAddress(email);
-          setMessage("Verify your email before connecting. Check your inbox or spam folder.");
+          setMessage("Enter your verification code before connecting.");
         } else setMessage("Could not connect FitnessTrackr. Check your credentials and restart the connection if needed.");
         return;
       }
@@ -65,7 +65,7 @@ export function Login({ signup, oauth = false, fromPublicHome = false, returnToP
       });
       if (result.error?.code === "EMAIL_NOT_VERIFIED") {
         setVerificationAddress(email);
-        setMessage("Verify your email before signing in. Check your inbox or spam folder.");
+        setMessage("Enter your verification code before signing in.");
       } else if (result.error) setMessage("Could not sign in. Check your email and password.");
       else finishSignIn();
     } catch {
@@ -102,7 +102,10 @@ export function Login({ signup, oauth = false, fromPublicHome = false, returnToP
       setMessage("");
     }}>{reset ? "Back to sign in" : "Forgot password?"}</button>}
     <p aria-live="polite">{message}</p>
-    {verificationAddress && <VerificationEmail email={verificationAddress} />}
+    {verificationAddress && <VerificationEmail email={verificationAddress} onVerified={() => {
+      setVerificationAddress("");
+      setMessage("Email verified. Sign in to continue.");
+    }} />}
     {oauth && signup && <Link href="/reset-password">Forgot password?</Link>}
     {!oauth && <Link href="/setup">{signup ? "Create an account" : "Owner setup"}</Link>}
     {fromPublicHome && <Link href="/">Back to home</Link>}

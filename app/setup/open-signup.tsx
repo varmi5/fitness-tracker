@@ -24,6 +24,7 @@ export function OpenSignup({ siteKey, invite }: { siteKey: string; invite: boole
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [submittedEmail, setSubmittedEmail] = useState("");
+  const [verified, setVerified] = useState(false);
   const turnstile = () => (window as Window & { turnstile?: Turnstile }).turnstile;
 
   useEffect(() => {
@@ -67,9 +68,11 @@ export function OpenSignup({ siteKey, invite }: { siteKey: string; invite: boole
     }
   }
 
+  if (verified) return <p role="status">Email verified. You can sign in now.</p>;
+
   if (submittedEmail) return <>
-    <p role="status">If <strong className="wrap-anywhere">{submittedEmail}</strong> still needs verification, look for a link in your inbox or spam folder. Already verified? Sign in below.</p>
-    <VerificationEmail email={submittedEmail} />
+    <p role="status">If <strong className="wrap-anywhere">{submittedEmail}</strong> still needs verification, enter the code from your inbox or spam folder. Already verified? Sign in below.</p>
+    <VerificationEmail email={submittedEmail} onVerified={() => setVerified(true)} />
     <button type="button" className="secondary wide" onClick={() => setSubmittedEmail("")}>Use a different email</button>
   </>;
 

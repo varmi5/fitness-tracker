@@ -203,11 +203,15 @@ try {
   const emailPayload = JSON.parse(await readFile(verificationFile, "utf8"));
   assert.equal(emailPayload.to, member.email);
   assert.equal(emailPayload.from, "fitness@example.test");
-  const link = new URL(emailPayload.text);
-  assert.equal(link.origin, origin);
-  assert.equal(link.pathname, "/api/auth/verify-email");
-  const verified = await fetch(url(link.pathname + link.search), { redirect: "manual" });
-  assert.equal(verified.status, 302);
+  assert.match(emailPayload.subject, /verification code/i);
+  assert.doesNotMatch(emailPayload.text, /https?:\/\//);
+  const otp = emailPayload.text.match(/\b[0-9]{6}\b/)?.[0];
+  assert.ok(otp);
+  const verified = await post("/api/auth/email-otp/verify-email", { email: member.email, otp },
+    { "cf-connecting-ip": "198.51.100.43" });
+  assert.equal(verified.status, 200);
+  assert.equal((await verified.json()).status, true);
+  assert.equal(verified.headers.get("set-cookie"), null);
   const memberSignIn = await post("/api/auth/sign-in/email", { email: member.email, password });
   assert.equal(memberSignIn.status, 200);
   let memberCookie = memberSignIn.headers.getSetCookie().map((header) => header.split(";")[0]).join("; ");
@@ -215,7 +219,7 @@ try {
   assert.equal((await post("/api/nutrition", { action: "sync-garmin-personal" }, { Cookie: memberCookie })).status, 403);
   const memberImportDay = await (await fetch(url("/api/nutrition?day=2026-10-13"), { headers: { Cookie: memberCookie } })).json();
   assert.deepEqual(memberImportDay.meals, []);
-  console.log("Public signup, bot challenge rejection and replay protection, and verified member sign-in passed with simulated providers.");
+  console.log("Public signup, bot challenge replay protection, cross-device code verification and verified sign-in passed with simulated providers.");
 
   const resetPage = await fetch(url("/reset-password"));
   assert.equal(resetPage.status, 200);
