@@ -22,10 +22,10 @@ const examples = [
   },
   {
     step: "03",
-    title: "Tweak your routine",
-    description: "Pair FitnessTrackr with Hevy's official MCP so your AI can adapt workouts around soreness or gym machines and save updates back to Hevy.",
+    title: "Track strength progress",
+    description: "Tag FitnessTrackr and Hevy in the same chat to pull strength milestones, weekly frequency, and lift progression straight from your data.",
     image: "/welcome/chatgpt-hevy-routine.webp",
-    alt: "A draft message in ChatGPT asks Hevy for knee recovery advice and to swap heavy squats in Lower A for knee-friendly machine exercises.",
+    alt: "ChatGPT checks both Hevy and FitnessTrackr to show recent strength sessions, weekly frequency, and dip and low row progress.",
   },
 ];
 
