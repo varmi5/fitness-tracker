@@ -529,7 +529,7 @@ a.heroMetaPill:hover {
   scroll-behavior: smooth;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
-  padding: .25rem 0 .35rem;
+  padding: .35rem 0 .9rem;
 }
 
 .phoneTrack::-webkit-scrollbar {
@@ -549,11 +549,11 @@ a.heroMetaPill:hover {
 
 .phoneFrame {
   width: min(100%, 286px);
-  padding: 8px;
-  border-radius: 32px;
-  border: 1px solid rgba(255, 255, 255, 0.22);
+  padding: 6px;
+  border-radius: 30px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
   background: #14151c;
-  box-shadow: var(--silk-raised);
+  box-shadow: 0 6px 16px rgba(46, 48, 64, 0.09);
 }
 
 .phoneScreen {
