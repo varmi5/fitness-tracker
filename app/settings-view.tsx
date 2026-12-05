@@ -1619,7 +1619,7 @@ export function SettingsView({
                   <span>Save meal plate photos from ChatGPT</span>
                 </label>
                 <p className="search-hint" style={{ margin: 0 }}>
-                  ChatGPT asks before saving actual plated food photos (skips nutrition labels &amp; screenshots). Shrunk to ~40 KB WebP for your Nutrition Gallery.
+                  ChatGPT asks before saving actual plated food photos (skips nutrition labels &amp; screenshots).
                 </p>
               </>
             ) : (
