@@ -1145,6 +1145,11 @@ export function nutritionData(db: AuthDatabase, userId: string) {
       category: m.category,
       calories: m.totals.calories,
       proteinG: m.totals.proteinG,
+      carbsG: m.totals.carbsG,
+      fatG: m.totals.fatG,
+      fibreG: m.totals.fibreG,
+      qualityScore: m.qualityScore.score,
+      qualityGrade: m.qualityScore.grade,
       photoData: m.photoData ?? "",
     }));
   }

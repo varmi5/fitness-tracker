@@ -4,7 +4,7 @@ import { foodEmoji } from "../lib/food-emoji";
 import { diaryMealContainsAlcohol } from "../lib/alcohol-diary";
 
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, CalendarDays, Camera, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, Images, Plus, Trash2, TrendingUp, X } from "lucide-react";
 import { CalorieSlider, EnergyBalanceScale } from "../components/bevel-widgets";
 import {
@@ -59,6 +59,11 @@ interface GalleryPhotoItem {
   category: MealRecord["category"];
   calories: number | null;
   proteinG: number | null;
+  carbsG: number | null;
+  fatG: number | null;
+  fibreG: number | null;
+  qualityScore?: number | null;
+  qualityGrade?: string | null;
   photoData: string;
 }
 
@@ -147,12 +152,17 @@ export function NutritionView({
   const [subView, setSubView] = useState<"diary" | "gallery" | "trends">("diary");
   const [galleryPhotos, setGalleryPhotos] = useState<GalleryPhotoItem[]>([]);
   const [galleryLoading, setGalleryLoading] = useState(false);
+  const [activeGalleryIndex, setActiveGalleryIndex] = useState<number | null>(null);
+  const touchStartX = useRef<number | null>(null);
   const [photoBusyId, setPhotoBusyId] = useState<string | null>(null);
   const [balanceWindow, setBalanceWindow] = useState<"7d" | "30d">("7d");
   const [burnMode, setBurnMode] = useState<"watch" | "custom">("watch");
 
   useEffect(() => {
-    if (subView !== "gallery") return;
+    if (subView !== "gallery") {
+      setActiveGalleryIndex(null);
+      return;
+    }
     let cancelled = false;
     setGalleryLoading(true);
     fetch("/api/nutrition?gallery=1")
@@ -168,6 +178,21 @@ export function NutritionView({
       });
     return () => { cancelled = true; };
   }, [subView, dayView]);
+
+  useEffect(() => {
+    if (subView !== "gallery" || activeGalleryIndex === null) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "ArrowLeft") {
+        setActiveGalleryIndex((i) => (i == null ? null : Math.max(0, i - 1)));
+      } else if (e.key === "ArrowRight") {
+        setActiveGalleryIndex((i) => (i == null ? null : Math.min(galleryPhotos.length - 1, i + 1)));
+      } else if (e.key === "Escape") {
+        setActiveGalleryIndex(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [subView, activeGalleryIndex, galleryPhotos.length]);
 
   async function handleMealPhotoChange(mealId: string, file: File | undefined) {
     if (!file) return;
@@ -537,6 +562,160 @@ export function NutritionView({
 
   // Dedicated Food Gallery View
   if (subView === "gallery") {
+    const activePhoto = activeGalleryIndex != null ? (galleryPhotos[activeGalleryIndex] ?? null) : null;
+    if (activePhoto && activeGalleryIndex != null) {
+      const canPrev = activeGalleryIndex > 0;
+      const canNext = activeGalleryIndex < galleryPhotos.length - 1;
+      return (
+        <>
+          <div className="page-header" style={{ marginBottom: ".2rem" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: ".5rem", width: "100%", justifyContent: "space-between" }}>
+              <button
+                type="button"
+                className="secondary compact"
+                onClick={() => setActiveGalleryIndex(null)}
+                style={{ minHeight: "36px" }}
+              >
+                <ArrowLeft size={16} /> Back
+              </button>
+              <span className="num" style={{ fontSize: ".84rem", fontWeight: 600, color: "var(--muted)" }}>
+                {activeGalleryIndex + 1} / {galleryPhotos.length}
+              </span>
+              <button
+                type="button"
+                className="secondary compact"
+                style={{ minHeight: "36px" }}
+                onClick={() => {
+                  onSelectDay(activePhoto.localDay);
+                  setActiveGalleryIndex(null);
+                  setSubView("diary");
+                }}
+              >
+                Open day
+              </button>
+            </div>
+          </div>
+
+          <section
+            style={{
+              position: "relative",
+              background: "#111",
+              borderRadius: ".85rem",
+              overflow: "hidden",
+              border: "1px solid var(--border)",
+              touchAction: "pan-y",
+            }}
+            onTouchStart={(e) => {
+              touchStartX.current = e.touches[0]?.clientX ?? null;
+            }}
+            onTouchEnd={(e) => {
+              if (touchStartX.current == null) return;
+              const deltaX = (e.changedTouches[0]?.clientX ?? touchStartX.current) - touchStartX.current;
+              touchStartX.current = null;
+              if (deltaX > 40 && canPrev) setActiveGalleryIndex(activeGalleryIndex - 1);
+              else if (deltaX < -40 && canNext) setActiveGalleryIndex(activeGalleryIndex + 1);
+            }}
+          >
+            <img
+              src={activePhoto.photoData}
+              alt={activePhoto.name}
+              style={{ width: "100%", maxHeight: "62vh", objectFit: "contain", display: "block", margin: "0 auto" }}
+            />
+            {canPrev && (
+              <button
+                type="button"
+                aria-label="Previous meal photo"
+                onClick={() => setActiveGalleryIndex(activeGalleryIndex - 1)}
+                style={{
+                  position: "absolute",
+                  left: ".55rem",
+                  top: "50%",
+                  transform: "translateY(-50%)",
+                  width: "38px",
+                  height: "38px",
+                  borderRadius: "999px",
+                  border: "1px solid rgba(255,255,255,.25)",
+                  background: "rgba(0,0,0,.55)",
+                  color: "#fff",
+                  display: "grid",
+                  placeItems: "center",
+                  cursor: "pointer",
+                  padding: 0,
+                }}
+              >
+                <ChevronLeft size={20} />
+              </button>
+            )}
+            {canNext && (
+              <button
+                type="button"
+                aria-label="Next meal photo"
+                onClick={() => setActiveGalleryIndex(activeGalleryIndex + 1)}
+                style={{
+                  position: "absolute",
+                  right: ".55rem",
+                  top: "50%",
+                  transform: "translateY(-50%)",
+                  width: "38px",
+                  height: "38px",
+                  borderRadius: "999px",
+                  border: "1px solid rgba(255,255,255,.25)",
+                  background: "rgba(0,0,0,.55)",
+                  color: "#fff",
+                  display: "grid",
+                  placeItems: "center",
+                  cursor: "pointer",
+                  padding: 0,
+                }}
+              >
+                <ChevronRight size={20} />
+              </button>
+            )}
+          </section>
+
+          <section className="card" style={{ display: "grid", gap: ".6rem" }} aria-label="Meal nutrition metrics">
+            <div style={{ display: "flex", alignItems: "center", gap: ".4rem", flexWrap: "wrap" }}>
+              <span className="pill" style={{ fontSize: ".7rem" }}>
+                <MealCategoryIcon category={activePhoto.category} size={12} />
+                {CATEGORY_LABELS[activePhoto.category]}
+              </span>
+              <span className="num" style={{ fontSize: ".78rem", color: "var(--muted)" }}>
+                {activePhoto.localDay} · {activePhoto.localTime}
+              </span>
+              {activePhoto.qualityGrade && (
+                <span className={`pill score-pill-${activePhoto.qualityGrade}`} style={{ fontSize: ".7rem" }}>
+                  Heuristic {activePhoto.qualityScore ?? "—"} · {activePhoto.qualityGrade}
+                </span>
+              )}
+            </div>
+            <h2 style={{ fontSize: "1.05rem", margin: 0 }}>{activePhoto.name}</h2>
+            <div className="energy-strip" style={{ gridTemplateColumns: "repeat(5, minmax(0, 1fr))", marginTop: 0 }}>
+              <div className="energy-cell">
+                <span>Calories</span>
+                <strong className="num">{fmtKcal(activePhoto.calories)}</strong>
+              </div>
+              <div className="energy-cell">
+                <span>Protein</span>
+                <strong className="num">{fmtGram(activePhoto.proteinG)}</strong>
+              </div>
+              <div className="energy-cell">
+                <span>Carbs</span>
+                <strong className="num">{fmtGram(activePhoto.carbsG)}</strong>
+              </div>
+              <div className="energy-cell">
+                <span>Fat</span>
+                <strong className="num">{fmtGram(activePhoto.fatG)}</strong>
+              </div>
+              <div className="energy-cell">
+                <span>Fibre</span>
+                <strong className="num">{fmtGram(activePhoto.fibreG)}</strong>
+              </div>
+            </div>
+          </section>
+        </>
+      );
+    }
+
     return (
       <>
         <div className="page-header" style={{ marginBottom: ".2rem" }}>
@@ -566,16 +745,13 @@ export function NutritionView({
           </div>
         ) : (
           <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: ".65rem" }}>
-            {galleryPhotos.map((item) => (
+            {galleryPhotos.map((item, idx) => (
               <button
                 type="button"
                 key={item.id}
                 className="card"
                 style={{ padding: 0, overflow: "hidden", textAlign: "left", display: "grid", cursor: "pointer" }}
-                onClick={() => {
-                  onSelectDay(item.localDay);
-                  setSubView("diary");
-                }}
+                onClick={() => setActiveGalleryIndex(idx)}
               >
                 <img
                   src={item.photoData}
