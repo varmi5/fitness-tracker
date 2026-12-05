@@ -1550,6 +1550,33 @@ test("attach_meal_photo enforces opt-in toggle, strict openai/fileParams schema,
     globalThis.fetch = originalFetch;
   }
 
+  // Runtime string data URL fallback (when client passes inline base64 data URI) still compresses via sharp to 1080p WebP
+  const inlineDataUrl = `data:image/png;base64,${samplePng.toString("base64")}`;
+  const inlineRes = await rwClient.callTool({
+    name: "attach_meal_photo",
+    arguments: { mealId: logged.meal.id, photo: inlineDataUrl },
+  });
+  assert.equal(inlineRes.isError ?? false, false);
+  const inlineJson = JSON.parse((inlineRes.content as { text: string }[])[0].text) as {
+    saved: boolean;
+    mimeType: string;
+    width: number;
+    height: number;
+  };
+  assert.equal(inlineJson.saved, true);
+  assert.equal(inlineJson.mimeType, "image/webp");
+  assert.equal(inlineJson.width, 810);
+  assert.equal(inlineJson.height, 1080);
+
+  // Unresolved string reference returns clear actionable message (not a schema type error)
+  const badRefRes = await rwClient.callTool({
+    name: "attach_meal_photo",
+    arguments: { mealId: logged.meal.id, photo: "file-abc123" },
+  });
+  assert.equal(badRefRes.isError, true);
+  const badRefText = (badRefRes.content as { text: string }[])[0].text;
+  assert.match(badRefText, /unresolved file reference/i);
+
   const dailyRes = await rwClient.callTool({ name: "get_daily_log", arguments: { day: "2026-11-18" } });
   const dailyJson = JSON.parse((dailyRes.content as { text: string }[])[0].text) as { meals: { id: string; hasPhoto?: boolean; photoData?: string }[] };
   const targetMeal = dailyJson.meals.find((m) => m.id === logged.meal.id);

@@ -5,7 +5,7 @@ import type { AuthDatabase } from "./auth";
 import { auditTool } from "./mcp-auth";
 import { readScope, writeScope, settingsScope } from "./mcp-config";
 import { NutritionError, nutritionData, type DailyNutritionView, type MealRecord } from "./nutrition-data";
-import { fetchAndCompressOpenAiMealPhoto, MealPhotoError } from "./meal-photos";
+import { compressMealPhotoDataUrl, fetchAndCompressOpenAiMealPhoto, MealPhotoError } from "./meal-photos";
 import { macroPlanInput, macroTargetInput, rebalanceMacros, macroEnergy } from "./macro-targets";
 import {
   cancelScheduledNotification,
@@ -196,12 +196,29 @@ export function fitnessMcp(userId: string, permissions: string[], db: AuthDataba
     file_name: z.string().optional(),
   }).strict();
 
+  const normalizeMealPhotoArg = (val: unknown) => {
+    if (typeof val === "string") {
+      const trimmed = val.trim();
+      return { download_url: trimmed, file_id: trimmed.startsWith("data:") ? "inline" : "ref" };
+    }
+    if (val && typeof val === "object" && !Array.isArray(val)) {
+      const obj = val as Record<string, unknown>;
+      return {
+        download_url: typeof obj.download_url === "string" ? obj.download_url.trim() : "",
+        file_id: typeof obj.file_id === "string" && obj.file_id.trim() ? obj.file_id : "openai",
+        ...(typeof obj.mime_type === "string" ? { mime_type: obj.mime_type } : {}),
+        ...(typeof obj.file_name === "string" ? { file_name: obj.file_name } : {}),
+      };
+    }
+    return val;
+  };
+
   register(
     "attach_meal_photo",
-    "Attach the user's original plated meal photo to an existing logged meal when mealPhotosEnabled is true in ChatGPT settings. Only pass real food/plate photos (never nutrition labels, barcodes, or app screenshots) after asking or being asked by the user. ChatGPT populates photo automatically via openai/fileParams; do not pass base64 manually.",
+    "Attach the user's original plated meal photo to an existing logged meal when mealPhotosEnabled is true in ChatGPT settings. Only pass real food/plate photos (never nutrition labels, barcodes, or app screenshots) after asking or being asked by the user. ChatGPT populates photo automatically via openai/fileParams.",
     z.object({
       mealId: z.uuid(),
-      photo: openAiMealPhotoSchema,
+      photo: z.preprocess(normalizeMealPhotoArg, openAiMealPhotoSchema),
       idempotencyKey: z.string().trim().min(1).max(128).optional(),
     }),
     async (input) => {
@@ -209,16 +226,31 @@ export function fitnessMcp(userId: string, permissions: string[], db: AuthDataba
       if (!prefs.mealPhotosEnabled) {
         throw new NutritionError("Meal plate photos are disabled in Settings → AI Assistants → ChatGPT.", 403);
       }
+      const ref = input.photo.download_url.trim();
       let compressed;
       try {
-        compressed = await fetchAndCompressOpenAiMealPhoto(input.photo.download_url);
+        if (ref.startsWith("data:")) {
+          compressed = await compressMealPhotoDataUrl(ref);
+        } else if (ref.startsWith("https://") || ref.startsWith("http://")) {
+          compressed = await fetchAndCompressOpenAiMealPhoto(ref);
+        } else {
+          throw new NutritionError(
+            "ChatGPT sent an unresolved file reference instead of a downloadable image URL or base64 data URL. Re-upload the plate photo in this chat (or refresh FitnessTrackr in ChatGPT settings) and try again.",
+            400,
+          );
+        }
       } catch (err) {
+        if (err instanceof NutritionError) throw err;
         throw new NutritionError(
           err instanceof MealPhotoError ? err.message : "Could not process meal photo.",
           err instanceof MealPhotoError ? err.status : 400,
         );
       }
       const saved = await data.saveMealPhoto(input.mealId, compressed.dataUrl);
+      const lowResWarning =
+        compressed.width != null && compressed.height != null && Math.max(compressed.width, compressed.height) < 200
+          ? "Uploaded image resolution is very small (<200px). Consider re-uploading from the original photo."
+          : undefined;
       return {
         saved: true,
         mealId: saved.id,
@@ -228,6 +260,7 @@ export function fitnessMcp(userId: string, permissions: string[], db: AuthDataba
         height: compressed.height,
         byteLength: compressed.byteLength,
         hasPhoto: true,
+        ...(lowResWarning ? { warning: lowResWarning } : {}),
       };
     },
     { write: true, extraMeta: { "openai/fileParams": ["photo"] }, summarize: ({ mealId }) => mealId },

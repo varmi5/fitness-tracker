@@ -98,6 +98,20 @@ export async function compressMealPhotoBuffer(buffer: Buffer, mimeHint?: string)
   }
 }
 
+export async function compressMealPhotoDataUrl(dataUrl: string): Promise<CompressedMealPhoto> {
+  const match = dataUrl.trim().match(/^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/i);
+  if (!match) {
+    throw new MealPhotoError("Invalid image data URL. Expected base64-encoded image.", 400);
+  }
+  const mime = match[1].toLowerCase();
+  const cleanB64 = match[2].replace(/\s+/g, "");
+  const buffer = Buffer.from(cleanB64, "base64");
+  if (!buffer.length || buffer.length > MAX_DOWNLOAD_BYTES) {
+    throw new MealPhotoError("Uploaded meal photo is empty or exceeds the 12 MB limit.", 400);
+  }
+  return compressMealPhotoBuffer(buffer, mime);
+}
+
 export async function fetchAndCompressOpenAiMealPhoto(
   downloadUrl: string,
   fetcher: typeof fetch = fetch,
