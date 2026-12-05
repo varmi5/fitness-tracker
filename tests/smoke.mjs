@@ -457,7 +457,7 @@ try {
   };
   await mcpCall("initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "smoke", version: "1" } });
   const listed = await mcpCall("tools/list", {});
-  assert.equal(listed.tools.length, 23);
+  assert.equal(listed.tools.length, 28);
   for (const name of ["list_favourite_foods", "add_favourite_food", "remove_favourite_food", "update_saved_food", "save_food_alias"]) {
     assert.ok(listed.tools.some((tool) => tool.name === name), `MCP must advertise ${name}`);
   }

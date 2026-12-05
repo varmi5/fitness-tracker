@@ -7,7 +7,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { eq } from "drizzle-orm";
 import { macroEnergy, rebalanceMacros } from "../lib/macro-targets";
 import { nutritionData } from "../lib/nutrition-data";
-import { dueTimes, processReminders, registerPush, saveReminderSettings, saveStreakReminder, reminderSettings, unregisterPush } from "../lib/reminders";
+import { dueTimes, listScheduledNotifications, processReminders, registerPush, saveReminderSettings, saveStreakReminder, scheduleCustomNotification, sendImmediateNotification, reminderSettings, unregisterPush } from "../lib/reminders";
 import { loadStreaks, saveAlcoholCheckin } from "../lib/streaks";
 import { processGoogleMeals } from "../lib/google-meal-worker";
 import { processBackgroundGoogleMeals } from "../lib/background-work";
@@ -97,6 +97,21 @@ test("food and confirmed alcohol-free streaks respect gaps, reset on drinking an
     await saveStreakReminder(db, userId, { enabled: false, time: "18:40" });
     await processReminders(db, new Date("2026-07-07T17:41:00Z"), send);
     assert.equal(payloads.length, 1);
+
+    const immediate = await sendImmediateNotification(db, userId, { title: "Quick ping", body: "Check protein target" }, send);
+    assert.equal(immediate.sent, 1);
+    assert.equal(payloads.at(-1)?.title, "Quick ping");
+
+    await scheduleCustomNotification(db, userId, {
+      title: "Evening log", body: "Finish diary", day: "2026-07-07", time: "20:00", repeat: "daily",
+    }, new Date("2026-07-07T18:00:00Z"));
+    await processReminders(db, new Date("2026-07-07T19:01:00Z"), send);
+    assert.equal(payloads.length, 3);
+    assert.equal(payloads.at(-1)?.title, "Evening log");
+    // Daily schedule advances to next day after firing
+    const remaining = await listScheduledNotifications(db, userId);
+    assert.equal(remaining.length, 1);
+    assert.ok(remaining[0].sendAt.startsWith("2026-07-08"));
   } finally {
     delete process.env.VAPID_PUBLIC_KEY; delete process.env.VAPID_PRIVATE_KEY;
     if (priorSecret === undefined) delete process.env.BETTER_AUTH_SECRET;

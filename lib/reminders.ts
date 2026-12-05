@@ -5,11 +5,25 @@ import { z } from "zod";
 import type { AuthDatabase } from "./auth";
 import { googleAccessMode } from "./google-early-access";
 import { GOOGLE_RECONNECT_REQUIRED, seal, unseal } from "./google-health";
-import { localDay, localTime } from "./nutrition-model";
+import { addDays, localDay, localTime, resolveLocalDateTime } from "./nutrition-model";
 import { loadStreaks } from "./streaks";
-import { googleAccessNotice, googleAccessRequest, healthIntegration, nutritionPreference, pushSubscription, reminderDelivery, reminderPreference } from "./schema";
+import { googleAccessNotice, googleAccessRequest, healthIntegration, nutritionPreference, pushSubscription, reminderDelivery, reminderPreference, scheduledNotification } from "./schema";
 
 const reminderTime = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
+const safeUrl = z.string().max(200).refine((v) => v.startsWith("/") && !v.startsWith("//"), "Relative app path required.").default("/");
+export const sendNotificationInput = z.object({
+  title: z.string().trim().min(1).max(80),
+  body: z.string().trim().min(1).max(200),
+  url: safeUrl,
+});
+export const scheduleNotificationInput = z.object({
+  title: z.string().trim().min(1).max(80),
+  body: z.string().trim().min(1).max(200),
+  day: z.iso.date().optional(),
+  time: reminderTime,
+  repeat: z.enum(["once", "daily", "weekdays", "weekends"]).default("once"),
+  url: safeUrl,
+});
 export const streakReminderInput = z.object({ enabled: z.boolean(), time: reminderTime });
 export const reminderInput = z.object({ enabled: z.boolean(), times: z.array(reminderTime).min(1).max(4).refine((times) => new Set(times).size === times.length, "Choose distinct reminder times.") });
 export const subscriptionInput = z.object({ endpoint: z.url().max(2000).refine((raw) => {
@@ -197,6 +211,123 @@ export async function processReminders(db: AuthDatabase, now = new Date(), send 
         const status = (error as { statusCode?: number })?.statusCode;
         if (status === 404 || status === 410) await db.delete(pushSubscription).where(and(eq(pushSubscription.id, current.id), eq(pushSubscription.userId, pref.userId)));
         else await db.update(reminderDelivery).set({ leasedUntil: null, attempts: sql`${reminderDelivery.attempts} + 1`, nextAttemptAt: new Date(now.getTime() + 300000) }).where(own);
+      }
+    }
+  }
+  const scheduled = await processScheduledNotifications(db, now, send);
+  return { sent: sent + scheduled.sent };
+}
+
+function matchesRepeat(day: string, repeat: "once" | "daily" | "weekdays" | "weekends") {
+  if (repeat === "daily" || repeat === "once") return true;
+  const dow = new Date(`${day}T12:00:00Z`).getUTCDay();
+  return repeat === "weekdays" ? dow >= 1 && dow <= 5 : dow === 0 || dow === 6;
+}
+
+function nextOccurrence(fromDay: string, time: string, repeat: "once" | "daily" | "weekdays" | "weekends", timezone: string, after: Date) {
+  for (let offset = 0; offset < 14; offset++) {
+    const candidateDay = addDays(fromDay, offset);
+    if (!matchesRepeat(candidateDay, repeat)) continue;
+    const candidate = resolveLocalDateTime(candidateDay, time, timezone);
+    if (candidate > after) return candidate;
+  }
+  return resolveLocalDateTime(addDays(fromDay, 1), time, timezone);
+}
+
+export async function sendImmediateNotification(
+  db: AuthDatabase,
+  userId: string,
+  raw: z.input<typeof sendNotificationInput>,
+  send = webpush.sendNotification,
+) {
+  const input = sendNotificationInput.parse(raw);
+  if (!pushConfigured()) {
+    return { sent: 0, deviceCount: 0, note: "Phone push notifications are not configured on this server." };
+  }
+  const devices = await db.select().from(pushSubscription).where(eq(pushSubscription.userId, userId));
+  if (!devices.length) {
+    return { sent: 0, deviceCount: 0, note: "No subscribed devices found. Enable phone alerts in Settings → Reminders & Streaks first." };
+  }
+  let sent = 0;
+  for (const device of devices) {
+    try {
+      await sendDeviceNotification(device, { title: input.title, body: input.body, url: input.url, tag: `mcp-now-${randomUUID()}` }, send);
+      sent++;
+    } catch (error) {
+      const status = (error as { statusCode?: number })?.statusCode;
+      if (status === 404 || status === 410) await db.delete(pushSubscription).where(and(eq(pushSubscription.id, device.id), eq(pushSubscription.userId, userId)));
+    }
+  }
+  return { sent, deviceCount: devices.length };
+}
+
+export async function scheduleCustomNotification(
+  db: AuthDatabase,
+  userId: string,
+  raw: z.input<typeof scheduleNotificationInput>,
+  now = new Date(),
+) {
+  const input = scheduleNotificationInput.parse(raw);
+  const [[tz], existing] = await Promise.all([
+    db.select({ timezone: nutritionPreference.timezone }).from(nutritionPreference).where(eq(nutritionPreference.userId, userId)),
+    db.select({ id: scheduledNotification.id }).from(scheduledNotification).where(and(eq(scheduledNotification.userId, userId), eq(scheduledNotification.enabled, true))),
+  ]);
+  if (existing.length >= 20) throw new Error("Maximum of 20 active scheduled notifications reached.");
+  const timezone = tz?.timezone ?? "Europe/London";
+  const baseDay = input.day ?? localDay(now, timezone);
+  let sendAt = resolveLocalDateTime(baseDay, input.time, timezone);
+  if (sendAt <= now) {
+    if (input.day && input.repeat === "once") throw new Error("Scheduled date and time must be in the future.");
+    sendAt = nextOccurrence(baseDay, input.time, input.repeat, timezone, now);
+  }
+  const id = randomUUID();
+  await db.insert(scheduledNotification).values({
+    id, userId, title: input.title, body: input.body, url: input.url, sendAt, repeat: input.repeat, localTime: input.time, enabled: true,
+  });
+  return { id, title: input.title, body: input.body, sendAt: sendAt.toISOString(), repeat: input.repeat, localTime: input.time, timezone };
+}
+
+export async function listScheduledNotifications(db: AuthDatabase, userId: string) {
+  const rows = await db.select().from(scheduledNotification)
+    .where(and(eq(scheduledNotification.userId, userId), eq(scheduledNotification.enabled, true)))
+    .orderBy(asc(scheduledNotification.sendAt));
+  return rows.map((r) => ({ id: r.id, title: r.title, body: r.body, sendAt: r.sendAt.toISOString(), repeat: r.repeat, localTime: r.localTime, url: r.url }));
+}
+
+export async function cancelScheduledNotification(db: AuthDatabase, userId: string, id: string) {
+  const removed = await db.delete(scheduledNotification)
+    .where(and(eq(scheduledNotification.id, id), eq(scheduledNotification.userId, userId)))
+    .returning({ id: scheduledNotification.id });
+  return { deleted: removed.length > 0 };
+}
+
+export async function processScheduledNotifications(db: AuthDatabase, now = new Date(), send = webpush.sendNotification) {
+  if (!pushConfigured()) return { sent: 0 };
+  const due = await db.select().from(scheduledNotification)
+    .where(and(eq(scheduledNotification.enabled, true), lte(scheduledNotification.sendAt, now)))
+    .orderBy(asc(scheduledNotification.sendAt))
+    .limit(30);
+  let sent = 0;
+  for (const job of due) {
+    const [tzRow, devices] = await Promise.all([
+      db.select({ timezone: nutritionPreference.timezone }).from(nutritionPreference).where(eq(nutritionPreference.userId, job.userId)),
+      db.select().from(pushSubscription).where(eq(pushSubscription.userId, job.userId)),
+    ]);
+    const timezone = tzRow[0]?.timezone ?? "Europe/London";
+    const claimNext = job.repeat === "once" || !job.localTime
+      ? { enabled: false, lastSentAt: now }
+      : { sendAt: nextOccurrence(localDay(now, timezone), job.localTime, job.repeat, timezone, now), lastSentAt: now };
+    const [claimed] = await db.update(scheduledNotification).set(claimNext)
+      .where(and(eq(scheduledNotification.id, job.id), eq(scheduledNotification.userId, job.userId), eq(scheduledNotification.enabled, true), lte(scheduledNotification.sendAt, now)))
+      .returning();
+    if (!claimed) continue;
+    for (const device of devices) {
+      try {
+        await sendDeviceNotification(device, { title: job.title, body: job.body, url: job.url, tag: `sched-${job.id}` }, send);
+        sent++;
+      } catch (error) {
+        const status = (error as { statusCode?: number })?.statusCode;
+        if (status === 404 || status === 410) await db.delete(pushSubscription).where(and(eq(pushSubscription.id, device.id), eq(pushSubscription.userId, job.userId)));
       }
     }
   }

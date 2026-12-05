@@ -3187,3 +3187,11 @@ button.is-copied {
 .meal-toggle-head:active { transform: none; }
 .meal-chip-row { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .32rem; font-size: .72rem; color: var(--muted); }
 .meal-chip-row span { background: var(--surface-soft); padding: .12rem .42rem; border-radius: 999px; }
+
+/* Mobile Home Screen install prompt */
+.install-banner { display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding: .55rem .72rem; margin-bottom: .65rem; border-radius: 16px; background: var(--surface); box-shadow: var(--silk-raised-sm); border: 1px solid var(--border); }
+.install-banner-lead { display: flex; align-items: center; gap: .55rem; min-width: 0; }
+.install-banner-lead strong { display: block; font-size: .82rem; color: var(--text); line-height: 1.2; }
+.install-banner-lead span { display: block; font-size: .71rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.install-banner-actions { display: inline-flex; align-items: center; gap: .35rem; flex-shrink: 0; }
+.install-steps { margin: 0; padding-left: 1.25rem; display: grid; gap: .55rem; font-size: .86rem; color: var(--text); line-height: 1.45; }

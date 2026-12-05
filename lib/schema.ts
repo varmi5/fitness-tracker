@@ -539,3 +539,19 @@ export const feedbackReport = pgTable("feedback_report", {
   index("feedback_report_user_created_idx").on(t.userId, t.createdAt),
   index("feedback_report_created_idx").on(t.createdAt, t.id),
 ]);
+
+export const scheduledNotification = pgTable("scheduled_notification", {
+  id: text().primaryKey(),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  title: text().notNull(),
+  body: text().notNull(),
+  url: text().notNull().default("/"),
+  sendAt: timestamp("send_at", { withTimezone: true }).notNull(),
+  repeat: text({ enum: ["once", "daily", "weekdays", "weekends"] }).notNull().default("once"),
+  localTime: text("local_time"),
+  enabled: boolean().notNull().default(true),
+  lastSentAt: timestamp("last_sent_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index("scheduled_notification_user_send_idx").on(t.userId, t.enabled, t.sendAt),
+]);

@@ -107,14 +107,11 @@ export function NutritionView({
   const [subView, setSubView] = useState<"diary" | "trends">("diary");
   const [balanceWindow, setBalanceWindow] = useState<"7d" | "30d">("7d");
   const [burnMode, setBurnMode] = useState<"watch" | "custom">("watch");
-  const [customTdeeInput, setCustomTdeeInput] = useState(() => String(settings.targetToday || 2300));
 
   useEffect(() => {
     try {
       const savedMode = window.localStorage.getItem("fitnesstrackr:balanceBurnMode");
-      const savedTdee = window.localStorage.getItem("fitnesstrackr:balanceCustomTdee");
       if (savedMode === "custom" || savedMode === "watch") setBurnMode(savedMode);
-      if (savedTdee && Number.isFinite(Number(savedTdee))) setCustomTdeeInput(savedTdee);
     } catch { /* ignore storage errors */ }
   }, []);
 
@@ -122,17 +119,13 @@ export function NutritionView({
     setBurnMode(next);
     try { window.localStorage.setItem("fitnesstrackr:balanceBurnMode", next); } catch { /* ignore */ }
   }
-  function updateCustomTdee(raw: string) {
-    setCustomTdeeInput(raw);
-    try { window.localStorage.setItem("fitnesstrackr:balanceCustomTdee", raw); } catch { /* ignore */ }
-  }
 
-  const parsedCustomTdee = Number(customTdeeInput.replace(",", "."));
-  const customTdeeActive = burnMode === "custom" && Number.isFinite(parsedCustomTdee) && parsedCustomTdee >= 800 && parsedCustomTdee <= 10000;
+  const savedManualTdee = settings.latestManualTdee ?? null;
+  const customTdeeActive = burnMode === "custom" && savedManualTdee != null && savedManualTdee > 0;
 
   const effectiveHistory30 = useMemo(() => {
-    if (!customTdeeActive) return history30;
-    const tdee = Math.round(parsedCustomTdee);
+    if (!customTdeeActive || savedManualTdee == null) return history30;
+    const tdee = Math.round(savedManualTdee);
     return {
       ...history30,
       days: history30.days.map((d) => ({
@@ -154,7 +147,7 @@ export function NutritionView({
         provisional: !d.diaryComplete && d.day === today,
       })),
     };
-  }, [customTdeeActive, history30, parsedCustomTdee, today]);
+  }, [customTdeeActive, history30, savedManualTdee, today]);
 
   const isBulkMode = Boolean(settings.bulkMode);
   const dayGoalMet = isCalorieGoalMet(dayView.totals.calories, dayView.target, isBulkMode);
@@ -264,7 +257,7 @@ export function NutritionView({
 
       {/* 7-Day Energy Balance Scale promoted right below Calories */}
       <EnergyBalanceScale
-        title={customTdeeActive ? `7-Day Energy Balance · TDEE ${Math.round(parsedCustomTdee).toLocaleString("en-GB")}` : "7-Day Energy Balance"}
+        title={customTdeeActive && savedManualTdee != null ? `7-Day Energy Balance · TDEE ${savedManualTdee.toLocaleString("en-GB")}` : "7-Day Energy Balance"}
         avgDeficitKcal={weekSummary.avgDeficit}
         isBulkMode={isBulkMode}
         pairedDays={weekSummary.comparableDays}
@@ -468,36 +461,23 @@ export function NutritionView({
           </button>
         </div>
 
-        <section className="card" style={{ display: "grid", gap: ".5rem", padding: ".75rem .9rem" }} aria-label="Energy burn source">
+        <section className="card" style={{ display: "grid", gap: ".4rem", padding: ".72rem .9rem" }} aria-label="Energy burn source">
           <div className="split-row" style={{ gap: ".5rem", flexWrap: "wrap" }}>
             <span className="eyebrow">Burn basis</span>
             <div className="segments" role="group" aria-label="Energy balance burn basis">
               <button type="button" aria-pressed={burnMode === "watch"} onClick={() => updateBurnMode("watch")}>Watch / Fitbit</button>
-              <button type="button" aria-pressed={burnMode === "custom"} onClick={() => updateBurnMode("custom")}>Custom TDEE</button>
+              <button type="button" aria-pressed={burnMode === "custom"} onClick={() => updateBurnMode("custom")}>
+                {savedManualTdee != null ? `Manual TDEE (${savedManualTdee.toLocaleString("en-GB")})` : "Manual TDEE"}
+              </button>
             </div>
           </div>
-          {burnMode === "custom" && (
-            <div className="split-row" style={{ gap: ".6rem", alignItems: "center" }}>
-              <label style={{ flex: 1, minWidth: 0 }}>
-                <span className="sr-only">Custom daily TDEE (kcal)</span>
-                <input
-                  type="number"
-                  inputMode="numeric"
-                  min={800}
-                  max={10000}
-                  step={25}
-                  value={customTdeeInput}
-                  onChange={(e) => updateCustomTdee(e.target.value)}
-                  placeholder="e.g. 2350"
-                />
-              </label>
-              <span style={{ fontSize: ".76rem", color: "var(--muted)", flexShrink: 0 }}>kcal/day · saved on device</span>
-            </div>
+          {burnMode === "custom" && savedManualTdee == null && (
+            <p className="metric-provenance">No Manual TDEE saved yet — set one in Settings → Goals &amp; Profile → Manual TDEE.</p>
           )}
         </section>
 
         <EnergyBalanceScale
-          title={`${balanceWindow === "7d" ? "7-Day" : "30-Day"} Energy Balance${customTdeeActive ? ` · TDEE ${Math.round(parsedCustomTdee).toLocaleString("en-GB")}` : ""}`}
+          title={`${balanceWindow === "7d" ? "7-Day" : "30-Day"} Energy Balance${customTdeeActive && savedManualTdee != null ? ` · TDEE ${savedManualTdee.toLocaleString("en-GB")}` : ""}`}
           avgDeficitKcal={activeStats.avgDeficit}
           isBulkMode={isBulkMode}
           pairedDays={activeStats.comparableDays}

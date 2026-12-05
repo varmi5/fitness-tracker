@@ -218,7 +218,7 @@ test("MCP server enforces read vs write scopes and executes meal + energy tools 
 
   const rwListed = (await rwClient.listTools()).tools;
   const rwTools = rwListed.map((t) => t.name);
-  assert.equal(rwTools.length, 23);
+  assert.equal(rwTools.length, 28);
   assert.equal(rwTools.includes("set_nutrition_targets"), false);
   assert.equal(rwTools.includes("set_logging_reminders"), false);
   assert.equal(rwListed.find((t) => t.name === "update_meal")?.annotations?.destructiveHint, true);
@@ -1409,6 +1409,34 @@ test("MCP streak, body measurement and training load tools enforce scopes and us
     arguments: { day: "2099-01-01", drank: false },
   });
   assert.equal(futureCheckin.isError, true);
+
+  const tdeeRes = await rwClient.callTool({
+    name: "set_manual_tdee",
+    arguments: { day: "2026-11-17", totalKcal: 2450 },
+  });
+  assert.equal(tdeeRes.isError ?? false, false);
+
+  const schedRes = await rwClient.callTool({
+    name: "schedule_notification",
+    arguments: { title: "Protein check", body: "Have a shake", time: "21:30", day: "2099-01-01", repeat: "daily" },
+  });
+  assert.equal(schedRes.isError ?? false, false);
+  const schedJson = JSON.parse((schedRes.content as { text: string }[])[0].text) as { id: string };
+
+  const listed = JSON.parse(((await rwClient.callTool({ name: "list_scheduled_notifications", arguments: {} })).content as { text: string }[])[0].text) as { id: string }[];
+  assert.ok(listed.some((row) => row.id === schedJson.id));
+
+  // Strict user isolation: M2 cannot cancel M1's scheduled notification.
+  const m2Server = fitnessMcp("M2", ["fitness:read", "fitness:write"], db);
+  const [m2ClientT, m2ServerT] = InMemoryTransport.createLinkedPair();
+  const m2Client = new Client({ name: "test-m2", version: "1.0.0" });
+  await Promise.all([m2Server.connect(m2ServerT), m2Client.connect(m2ClientT)]);
+  const m2Cancel = JSON.parse(((await m2Client.callTool({ name: "cancel_scheduled_notification", arguments: { id: schedJson.id } })).content as { text: string }[])[0].text) as { deleted: boolean };
+  assert.equal(m2Cancel.deleted, false);
+  await Promise.all([m2Client.close(), m2Server.close()]);
+
+  const m1Cancel = JSON.parse(((await rwClient.callTool({ name: "cancel_scheduled_notification", arguments: { id: schedJson.id } })).content as { text: string }[])[0].text) as { deleted: boolean };
+  assert.equal(m1Cancel.deleted, true);
 
   await Promise.all([rwClient.close(), rwServer.close()]);
 });

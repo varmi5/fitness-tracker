@@ -2,7 +2,7 @@ import { metricPreference, type SourcePreference, type SourceSettings } from "./
 import { saveSleepSession } from "./sleep-session-data";
 import { adjustDaySteps, loadPostMidnightStepShifts } from "./step-window";
 import { createHash, randomUUID } from "node:crypto";
-import { and, asc, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, lte, sql } from "drizzle-orm";
 import type { z } from "zod";
 import type { AuthDatabase } from "./auth";
 import {
@@ -274,12 +274,17 @@ export function nutritionData(db: AuthDatabase, userId: string) {
   if (!userId) throw new Error("A session user ID is required.");
 
   async function getPrefs() {
-    const [prefRows, targets, integrations, sleepGoals] = await Promise.all([
+    const [prefRows, targets, integrations, sleepGoals, manualTdeeRows] = await Promise.all([
       db.select().from(nutritionPreference).where(eq(nutritionPreference.userId, userId)),
       db.select().from(calorieTarget).where(eq(calorieTarget.userId, userId)).orderBy(desc(calorieTarget.effectiveFrom)),
       db.select({ provider: healthIntegration.provider, status: healthIntegration.status })
         .from(healthIntegration).where(eq(healthIntegration.userId, userId)),
       db.select().from(sleepGoal).where(eq(sleepGoal.userId, userId)).orderBy(desc(sleepGoal.effectiveFrom)),
+      db.select({ totalKcal: dailyEnergy.totalKcal })
+        .from(dailyEnergy)
+        .where(and(eq(dailyEnergy.userId, userId), eq(dailyEnergy.source, "manual"), isNotNull(dailyEnergy.totalKcal)))
+        .orderBy(desc(dailyEnergy.day))
+        .limit(1),
     ]);
     const pref = prefRows[0];
     const trackingMode: TrackingMode = pref
@@ -316,6 +321,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
       targets: targets.map((t) => ({ id: t.id, effectiveFrom: t.effectiveFrom, calories: t.calories, proteinG: t.proteinG, carbsG: t.carbsG, fatG: t.fatG, fibreG: t.fibreG })),
       hasGoogleConnected,
       hasOpenWearablesConnected,
+      latestManualTdee: manualTdeeRows[0]?.totalKcal != null ? Math.round(manualTdeeRows[0].totalKcal) : null,
     };
   }
 
@@ -1083,6 +1089,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
       macroTargets: resolveMacroTargets(prefs.targets, today),
       targets: prefs.targets,
       defaultTarget: DEFAULT_CALORIE_TARGET,
+      latestManualTdee: prefs.latestManualTdee,
     };
   }
 
@@ -1770,6 +1777,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
       macroTargets: resolveMacroTargets(prefs.targets, calendarToday),
       targets: prefs.targets,
       defaultTarget: DEFAULT_CALORIE_TARGET,
+      latestManualTdee: prefs.latestManualTdee,
     };
 
     return {

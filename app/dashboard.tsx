@@ -14,6 +14,7 @@ import type { StartupCacheUpdate } from "../lib/startup-cache";
 import type { DailyNutritionView, MealRecord } from "../lib/nutrition-data";
 import { addDays, localDay, localTime } from "../lib/nutrition-model";
 import { HomeView } from "./home-view";
+import { InstallAppBanner } from "../components/install-app-banner";
 import type { TrendMetricKind } from "./metric-trends-modal";
 import type { QuickLogSavedFood } from "./quick-log-modal";
 import type {
@@ -1531,6 +1532,8 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
           </button>
         </div>
       </header>
+
+      <InstallAppBanner />
 
       <div className="screen" key={tab}>
         {tab === "Today" && homeDaily.day !== homeDay && <p className="startup-status" role="status">Loading {homeDay}…</p>}

@@ -6,12 +6,23 @@ import { auditTool } from "./mcp-auth";
 import { readScope, writeScope, settingsScope } from "./mcp-config";
 import { NutritionError, nutritionData } from "./nutrition-data";
 import { macroPlanInput, macroTargetInput, rebalanceMacros, macroEnergy } from "./macro-targets";
-import { reminderInput, reminderSettings, saveReminderSettings } from "./reminders";
+import {
+  cancelScheduledNotification,
+  listScheduledNotifications,
+  reminderInput,
+  reminderSettings,
+  saveReminderSettings,
+  scheduleCustomNotification,
+  scheduleNotificationInput,
+  sendImmediateNotification,
+  sendNotificationInput,
+} from "./reminders";
 import { discoverFoods, historyWindows } from "./food-discovery";
 import { aliasInput, favouriteSourceInput, foodCursor, savedFoodLibrary, savedFoodPatch } from "./saved-foods";
 import { historyInput, logMealInput, updateMealInput } from "./nutrition-model";
 import { pushWeightToGoogle } from "./google-health";
 import { getDatabase } from "./runtime";
+import { strainData } from "./strain-data";
 import { alcoholCheckinInput, saveAlcoholCheckin, streaksForAccount } from "./streaks";
 import { logInput, trackerData } from "./tracker-data";
 import { getTrainingLoadSummary } from "./training-load";
@@ -338,6 +349,77 @@ export function fitnessMcp(userId: string, permissions: string[], db: AuthDataba
     historyInput,
     ({ from, to }) => getTrainingLoadSummary(db, userId, from, to),
     { summarize: ({ from, to }) => `${from}..${to}` });
+
+  register("set_manual_tdee",
+    "Save the user's manual Total Daily Energy Expenditure (TDEE in kcal/day) and optional active kcal, steps, or weight for a local date (defaults to today). Updates the Manual TDEE value used in Settings and Energy Balance.",
+    z.object({
+      day: z.iso.date().optional(),
+      totalKcal: z.number().finite().min(800).max(10000),
+      activeKcal: z.number().finite().min(0).max(10000).nullable().optional(),
+      steps: z.number().int().min(0).max(250000).nullable().optional(),
+      weightKg: z.number().finite().positive().max(400).nullable().optional(),
+    }),
+    async (input) => {
+      const settings = await data.settings();
+      const day = input.day ?? new Intl.DateTimeFormat("en-CA", { timeZone: settings.timezone }).format(new Date());
+      await data.saveEnergy({
+        day,
+        source: "manual",
+        totalKcal: Math.round(input.totalKcal),
+        activeKcal: input.activeKcal ?? null,
+        steps: input.steps ?? null,
+        weightKg: input.weightKg ?? null,
+        complete: true,
+      });
+      return { saved: true, day, totalKcal: Math.round(input.totalKcal) };
+    },
+    { write: true, summarize: ({ totalKcal }) => `${Math.round(totalKcal)} kcal` });
+
+  register("set_sleep_goal",
+    "Update the user's daily sleep goal in hours (4–12h) from an effective date (defaults to today). Only invoke after explicit user confirmation, passing confirmation='APPLY'.",
+    z.object({ hours: z.number().min(4).max(12), effectiveFrom: z.iso.date().optional(), confirmation: z.literal("APPLY") }),
+    async ({ hours, effectiveFrom }) => {
+      const settings = await data.settings();
+      const from = effectiveFrom ?? new Intl.DateTimeFormat("en-CA", { timeZone: settings.timezone }).format(new Date());
+      await data.setPreferences({ sleepGoalMinutes: Math.round(hours * 60), sleepGoalEffectiveFrom: from });
+      return { saved: true, hours, effectiveFrom: from };
+    },
+    { write: true, permission: settingsScope, summarize: ({ hours }) => `${hours}h sleep goal` });
+
+  register("set_step_goal",
+    "Update the user's daily walking step goal threshold (0–25,000 steps). Only invoke after explicit user confirmation, passing confirmation='APPLY'.",
+    z.object({ stepGoal: z.number().int().min(0).max(25000), confirmation: z.literal("APPLY") }),
+    async ({ stepGoal }) => strainData(db, userId).updateSettings({ walkingStepThreshold: stepGoal }),
+    { write: true, permission: settingsScope, summarize: ({ stepGoal }) => `${stepGoal} steps` });
+
+  register("send_notification",
+    "Send an immediate push notification to this user's subscribed FitnessTrackr app devices when asked by the user.",
+    sendNotificationInput,
+    (input) => sendImmediateNotification(db, userId, input),
+    { write: true, summarize: ({ title }) => title });
+
+  register("schedule_notification",
+    "Schedule a one-off or recurring (daily, weekdays, weekends) custom push notification in the user's local timezone at HH:MM when asked by the user.",
+    scheduleNotificationInput,
+    async (input) => {
+      try {
+        return await scheduleCustomNotification(db, userId, input);
+      } catch (err) {
+        throw new NutritionError(err instanceof Error ? err.message : "Could not schedule notification.");
+      }
+    },
+    { write: true, summarize: ({ title, time, repeat }) => `${title} @ ${time} (${repeat})` });
+
+  register("list_scheduled_notifications",
+    "List this user's active custom scheduled notifications.",
+    z.object({}),
+    () => listScheduledNotifications(db, userId));
+
+  register("cancel_scheduled_notification",
+    "Cancel one of this user's scheduled notifications by ID.",
+    z.object({ id: z.uuid() }),
+    ({ id }) => cancelScheduledNotification(db, userId, id),
+    { write: true, destructive: true, summarize: ({ id }) => id });
 
   return server;
 }

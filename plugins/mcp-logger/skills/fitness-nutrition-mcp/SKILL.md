@@ -98,13 +98,12 @@ for every user. Never use another person's records or chat memory as the health 
   Wearable expenditure, food-photo estimates and nutrition-quality scores are estimates.
 - Use `preview_nutrition_targets` to propose a calorie/macro rebalance while retaining protein
   and fibre. Show the exact proposed plan and effective date. Save only after approval using
-  `set_nutrition_targets` with `confirmation: APPLY`. Logging food never changes targets.
-- Use `get_logging_reminders` to inspect this user's schedule, and `set_logging_reminders`
-  with `confirmation: APPLY` only after their request. Settings writes need `fitness:read`
-  and `fitness:settings:write`; request the missing permission only when that operation needs it.
-- Phone reminders are opt-in FitnessTrackr PWA notifications: install the site on the phone
-  and grant its notification permission. This plugin does not itself create a ChatGPT task
-  or ChatGPT app notification. Never claim a reminder exists without tool confirmation.
+  `set_nutrition_targets`, `set_sleep_goal` or `set_step_goal` with `confirmation: APPLY`,
+  or `set_manual_tdee` when explicitly asked. Logging food never changes targets.
+- Use `get_logging_reminders` / `set_logging_reminders` for recurring diary alerts, and
+  `send_notification`, `schedule_notification`, `list_scheduled_notifications` or
+  `cancel_scheduled_notification` when the user asks for immediate or scheduled phone alerts.
+  Phone reminders require push permission granted in the installed FitnessTrackr app.
 
 ## Sleep, vitals and workouts
 
