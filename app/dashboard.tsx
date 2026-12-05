@@ -1468,6 +1468,7 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
   }, [tab, isFitbitMode, trainingDay, homeDay, trainingStrain?.computedAt]);
 
   return (
+    <>
     <main className="shell">
       <header className="silk-topbar">
         <div className="brand-lockup">
@@ -1828,6 +1829,8 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
         />
       )}
 
+      </main>
+
       <nav className="tabs" aria-label="FitnessTrackr views">
         {tabs.slice(0, 2).map(({ title, icon: Icon }) => (
           <button
@@ -1860,6 +1863,6 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
           </button>
         ))}
       </nav>
-    </main>
+    </>
   );
 }
