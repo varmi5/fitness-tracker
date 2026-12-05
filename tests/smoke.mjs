@@ -457,8 +457,8 @@ try {
   };
   await mcpCall("initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "smoke", version: "1" } });
   const listed = await mcpCall("tools/list", {});
-  assert.equal(listed.tools.length, 28);
-  for (const name of ["list_favourite_foods", "add_favourite_food", "remove_favourite_food", "update_saved_food", "save_food_alias"]) {
+  assert.equal(listed.tools.length, 29);
+  for (const name of ["list_favourite_foods", "add_favourite_food", "remove_favourite_food", "update_saved_food", "save_food_alias", "attach_meal_photo"]) {
     assert.ok(listed.tools.some((tool) => tool.name === name), `MCP must advertise ${name}`);
   }
   const dailyLog = await mcpCall("tools/call", { name: "get_daily_log", arguments: { day: "2026-11-17" } });
