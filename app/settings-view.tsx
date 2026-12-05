@@ -7,8 +7,8 @@ import { GoogleAccessPanel } from "./google-access-panel";
 import type { DailyNutritionView } from "../lib/nutrition-data";
 import type { PulseInsightsView } from "./types";
 import { ReminderSettings } from "./reminder-settings";
-import { MacroTargetEditor } from "./macro-target-editor";
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode, type Ref } from "react";
+import { MacroTargetEditor, type EditingMacroTarget } from "./macro-target-editor";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode, type Ref } from "react";
 import { CopyButton } from "../components/copy-button";
 import {
   AlertTriangle,
@@ -22,12 +22,14 @@ import {
   Fingerprint,
   Flame,
   Layers,
+  Pencil,
   RefreshCw,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   Upload,
   Watch,
+  X,
 } from "lucide-react";
 import { TwoWaySyncIcon } from "../components/icons";
 import { Button } from "../components/ui/button";
@@ -48,6 +50,58 @@ import {
   type StrainSettings,
   type TrackerSnapshot,
 } from "./types";
+
+const FALLBACK_TIMEZONES = [
+  "UTC",
+  "Europe/London",
+  "Europe/Dublin",
+  "Europe/Paris",
+  "Europe/Berlin",
+  "Europe/Madrid",
+  "Europe/Rome",
+  "Europe/Amsterdam",
+  "Europe/Zurich",
+  "Europe/Stockholm",
+  "Europe/Athens",
+  "America/New_York",
+  "America/Chicago",
+  "America/Denver",
+  "America/Los_Angeles",
+  "America/Toronto",
+  "America/Vancouver",
+  "America/Sao_Paulo",
+  "Asia/Dubai",
+  "Asia/Kolkata",
+  "Asia/Singapore",
+  "Asia/Hong_Kong",
+  "Asia/Tokyo",
+  "Asia/Seoul",
+  "Australia/Sydney",
+  "Australia/Melbourne",
+  "Pacific/Auckland",
+  "Africa/Johannesburg",
+];
+
+const TIMEZONE_GROUP_ORDER = ["Europe", "America", "Asia", "Australia", "Pacific", "Africa", "Atlantic", "Indian", "Other"];
+
+function buildTimezoneGroups(currentTz: string): { group: string; zones: string[] }[] {
+  const intl = Intl as typeof Intl & { supportedValuesOf?: (key: string) => string[] };
+  const raw = typeof intl.supportedValuesOf === "function" ? intl.supportedValuesOf("timeZone") : FALLBACK_TIMEZONES;
+  const set = new Set<string>(raw.length ? raw : FALLBACK_TIMEZONES);
+  if (currentTz.trim()) set.add(currentTz.trim());
+  const buckets = new Map<string, string[]>();
+  for (const tz of Array.from(set).sort((a, b) => a.localeCompare(b))) {
+    const prefix = tz.includes("/") ? tz.split("/")[0] : "Other";
+    const group = TIMEZONE_GROUP_ORDER.includes(prefix) ? prefix : "Other";
+    const list = buckets.get(group) ?? [];
+    list.push(tz);
+    buckets.set(group, list);
+  }
+  return TIMEZONE_GROUP_ORDER.flatMap((group) => {
+    const zones = buckets.get(group);
+    return zones?.length ? [{ group, zones }] : [];
+  });
+}
 
 interface SettingsViewProps {
   openNotifications?: boolean;
@@ -241,6 +295,16 @@ export function SettingsView({
   const [manualActive, setManualActive] = useState("");
   const [manualSteps, setManualSteps] = useState("");
   const [manualWeight, setManualWeight] = useState("");
+  const [editingTarget, setEditingTarget] = useState<EditingMacroTarget | null>(null);
+  const [editingTdeeDay, setEditingTdeeDay] = useState<string | null>(null);
+  const timezoneGroups = useMemo(() => buildTimezoneGroups(timezone), [timezone]);
+  const deviceTimezone = useMemo(() => {
+    try {
+      return Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+    } catch {
+      return "";
+    }
+  }, []);
   const [importText, setImportText] = useState("");
   const [importFileName, setImportFileName] = useState("");
   const [showDelete, setShowDelete] = useState(false);
@@ -309,7 +373,7 @@ export function SettingsView({
     );
   }
 
-  function submitManualEnergy(e: FormEvent) {
+  async function submitManualEnergy(e: FormEvent) {
     e.preventDefault();
     const numOrNull = (s: string) => (s.trim() === "" ? null : Number(s));
     const totalKcal = numOrNull(manualTotal);
@@ -320,7 +384,7 @@ export function SettingsView({
       onMessage("Enter at least a Total TDEE (kcal) or Weight (kg) value.");
       return;
     }
-    void onNutritionAction(
+    const ok = await onNutritionAction(
       {
         action: "energy",
         data: {
@@ -333,8 +397,14 @@ export function SettingsView({
           complete: totalKcal != null,
         },
       },
-      "Manual expenditure saved.",
+      editingTdeeDay ? "Manual TDEE updated." : "Manual expenditure saved.",
     );
+    if (ok && editingTdeeDay) {
+      if (manualDay !== editingTdeeDay) {
+        await onNutritionAction({ action: "delete-manual-tdee", day: editingTdeeDay }, "Manual TDEE date updated.");
+      }
+      setEditingTdeeDay(null);
+    }
   }
 
   async function handleFileSelect(e: ChangeEvent<HTMLInputElement>) {
@@ -521,14 +591,58 @@ export function SettingsView({
                 Bulk (over = green)
               </button>
             </div>
-            <MacroTargetEditor initial={settings.macroTargets} today={today} busy={busy} onSave={onNutritionAction} />
+            <MacroTargetEditor
+              initial={settings.macroTargets}
+              today={today}
+              busy={busy}
+              onSave={onNutritionAction}
+              editing={editingTarget}
+              onCancelEdit={() => setEditingTarget(null)}
+            />
             {settings.targets.length > 0 && (
               <div>
                 <h3 style={{ fontSize: ".84rem", color: "var(--muted)", marginBottom: ".3rem" }}>Historical targets</h3>
                 {settings.targets.map((t) => (
                   <div className="list-item" key={t.id}>
-                    <span className="num">From {t.effectiveFrom}</span>
-                    <strong className="num">{t.calories.toLocaleString("en-GB")} kcal</strong>
+                    <div>
+                      <span className="num">From {t.effectiveFrom}</span>
+                      <strong className="num" style={{ marginLeft: ".5rem" }}>{t.calories.toLocaleString("en-GB")} kcal</strong>
+                    </div>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: ".25rem" }}>
+                      <button
+                        type="button"
+                        className="secondary compact"
+                        aria-label={`Edit target from ${t.effectiveFrom}`}
+                        disabled={busy}
+                        onClick={() =>
+                          setEditingTarget({
+                            id: t.id,
+                            effectiveFrom: t.effectiveFrom,
+                            plan: {
+                              calories: t.calories,
+                              proteinG: t.proteinG ?? settings.macroTargets.proteinG,
+                              carbsG: t.carbsG ?? settings.macroTargets.carbsG,
+                              fatG: t.fatG ?? settings.macroTargets.fatG,
+                              fibreG: t.fibreG ?? settings.macroTargets.fibreG,
+                            },
+                          })
+                        }
+                      >
+                        <Pencil size={12} aria-hidden="true" /> Edit
+                      </button>
+                      <button
+                        type="button"
+                        className="secondary compact"
+                        aria-label={`Delete target from ${t.effectiveFrom}`}
+                        disabled={busy}
+                        onClick={() => {
+                          if (editingTarget?.id === t.id) setEditingTarget(null);
+                          void onNutritionAction({ action: "delete-target", id: t.id }, "Target removed.");
+                        }}
+                      >
+                        <X size={13} aria-hidden="true" />
+                      </button>
+                    </span>
                   </div>
                 ))}
               </div>
@@ -674,6 +788,22 @@ export function SettingsView({
         {goalTab === "tdee" && (
           <>
             <form onSubmit={submitManualEnergy}>
+              {editingTdeeDay && (
+                <div className="split-row" style={{ marginBottom: ".45rem", padding: ".35rem .55rem", borderRadius: ".5rem", background: "var(--surface-2, rgba(0,0,0,.04))" }}>
+                  <span style={{ fontSize: ".8rem" }}>Editing TDEE from <strong className="num">{editingTdeeDay}</strong></span>
+                  <button
+                    type="button"
+                    className="secondary compact"
+                    onClick={() => {
+                      setEditingTdeeDay(null);
+                      setManualDay(today);
+                      setManualTotal("");
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
               <div className="input-grid">
                 <label>Effective from<input type="date" value={manualDay} onChange={(e) => e.target.value && setManualDay(e.target.value)} /></label>
                 <label>Total TDEE (kcal)<input inputMode="decimal" value={manualTotal} onChange={(e) => setManualTotal(e.target.value)} placeholder="e.g. 2350" /></label>
@@ -687,15 +817,46 @@ export function SettingsView({
                   <label>Steps (optional)<input inputMode="numeric" value={manualSteps} onChange={(e) => setManualSteps(e.target.value)} placeholder="e.g. 9200" /></label>
                 </div>
               </details>
-              <Button variant="secondary" disabled={busy} type="submit">Save manual expenditure</Button>
+              <Button variant="secondary" disabled={busy} type="submit">
+                {editingTdeeDay ? "Update manual TDEE" : "Save manual expenditure"}
+              </Button>
             </form>
             {(settings.manualTdees?.length ?? 0) > 0 && (
               <div>
                 <h3 style={{ fontSize: ".84rem", color: "var(--muted)", marginBottom: ".3rem" }}>Historical TDEE</h3>
                 {settings.manualTdees?.map((t) => (
                   <div className="list-item" key={t.effectiveFrom}>
-                    <span className="num">From {t.effectiveFrom}</span>
-                    <strong className="num">{t.totalKcal.toLocaleString("en-GB")} kcal</strong>
+                    <div>
+                      <span className="num">From {t.effectiveFrom}</span>
+                      <strong className="num" style={{ marginLeft: ".5rem" }}>{t.totalKcal.toLocaleString("en-GB")} kcal</strong>
+                    </div>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: ".25rem" }}>
+                      <button
+                        type="button"
+                        className="secondary compact"
+                        aria-label={`Edit TDEE from ${t.effectiveFrom}`}
+                        disabled={busy}
+                        onClick={() => {
+                          setManualDay(t.effectiveFrom);
+                          setManualTotal(String(t.totalKcal));
+                          setEditingTdeeDay(t.effectiveFrom);
+                        }}
+                      >
+                        <Pencil size={12} aria-hidden="true" /> Edit
+                      </button>
+                      <button
+                        type="button"
+                        className="secondary compact"
+                        aria-label={`Delete TDEE from ${t.effectiveFrom}`}
+                        disabled={busy}
+                        onClick={() => {
+                          if (editingTdeeDay === t.effectiveFrom) setEditingTdeeDay(null);
+                          void onNutritionAction({ action: "delete-manual-tdee", day: t.effectiveFrom }, "Manual TDEE removed.");
+                        }}
+                      >
+                        <X size={13} aria-hidden="true" />
+                      </button>
+                    </span>
                   </div>
                 ))}
               </div>
@@ -1187,7 +1348,25 @@ export function SettingsView({
           <div className="input-grid">
             <label>
               Timezone <small>(DST-aware)</small>
-              <input value={timezone} onChange={(e) => setTimezone(e.target.value)} placeholder="Europe/London" />
+              <select value={timezone} onChange={(e) => setTimezone(e.target.value)} aria-label="Timezone">
+                {timezoneGroups.map((grp) => (
+                  <optgroup key={grp.group} label={grp.group}>
+                    {grp.zones.map((tz) => (
+                      <option key={tz} value={tz}>{tz.replaceAll("_", " ")}</option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+              {deviceTimezone && deviceTimezone !== timezone && (
+                <button
+                  type="button"
+                  className="secondary compact"
+                  style={{ marginTop: ".3rem", justifySelf: "start" }}
+                  onClick={() => setTimezone(deviceTimezone)}
+                >
+                  Use device timezone ({deviceTimezone.replaceAll("_", " ")})
+                </button>
+              )}
             </label>
             <label>
               Preferred expenditure mode

@@ -1133,6 +1133,18 @@ export function nutritionData(db: AuthDatabase, userId: string) {
     return settings();
   }
 
+  async function deleteTarget(id: string) {
+    await db.delete(calorieTarget).where(and(eq(calorieTarget.userId, userId), eq(calorieTarget.id, id)));
+    return settings();
+  }
+
+  async function deleteManualTdee(day: string) {
+    await db
+      .delete(dailyEnergy)
+      .where(and(eq(dailyEnergy.userId, userId), eq(dailyEnergy.source, "manual"), eq(dailyEnergy.day, day)));
+    return settings();
+  }
+
   async function setPreferences(rawInput: z.input<typeof preferencesInput>) {
     const input = preferencesInput.parse(rawInput);
     const existing = await getPrefs();
@@ -1899,6 +1911,8 @@ export function nutritionData(db: AuthDatabase, userId: string) {
     settings,
     setTarget,
     setNutritionTargets,
+    deleteTarget,
+    deleteManualTdee,
     setPreferences,
     saveEnergy,
     saveRecovery,

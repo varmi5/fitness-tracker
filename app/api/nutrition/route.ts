@@ -34,6 +34,8 @@ const mutation = z.discriminatedUnion("action", [
   z.object({ action: z.literal("complete"), data: z.object({ day: z.iso.date(), completed: z.boolean().optional() }) }),
   z.object({ action: z.literal("target"), data: targetInput }),
   z.object({ action: z.literal("macro-targets"), data: macroTargetInput }),
+  z.object({ action: z.literal("delete-target"), id: z.uuid() }),
+  z.object({ action: z.literal("delete-manual-tdee"), day: z.iso.date() }),
   z.object({ action: z.literal("preferences"), data: preferencesInput }),
   z.object({ action: z.literal("energy"), data: energyInput }),
   z.object({ action: z.literal("energy-import"), entries: z.array(energyInput).min(1).max(365) }),
@@ -139,6 +141,10 @@ export async function POST(request: Request) {
         return json(await data.daily(input.data.day));
       case "macro-targets":
         return json(await data.setNutritionTargets(input.data));
+      case "delete-target":
+        return json(await data.deleteTarget(input.id));
+      case "delete-manual-tdee":
+        return json(await data.deleteManualTdee(input.day));
       case "target":
         return json(await data.setTarget(input.data));
       case "preferences":

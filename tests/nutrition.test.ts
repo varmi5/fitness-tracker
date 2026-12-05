@@ -251,6 +251,22 @@ test("strict user isolation across meals, templates, energy, and UK library help
   assert.equal((await u2.daily("2026-11-17")).meals.length, 0);
   assert.equal((await u2.library("Secret")).saved.length, 0);
 
+  // U2 cannot delete U1's historical target or manual TDEE, while U1 can delete their own
+  const u1SettingsBefore = await u1.settings();
+  const targetToRemove = u1SettingsBefore.targets[0]!;
+  assert.ok(targetToRemove);
+  assert.ok(u1SettingsBefore.manualTdees.some((m) => m.effectiveFrom === "2026-11-19"));
+  await u2.deleteTarget(targetToRemove.id);
+  await u2.deleteManualTdee("2026-11-19");
+  const u1StillIntact = await u1.settings();
+  assert.ok(u1StillIntact.targets.some((t) => t.id === targetToRemove.id));
+  assert.ok(u1StillIntact.manualTdees.some((m) => m.effectiveFrom === "2026-11-19"));
+
+  const afterTargetDel = await u1.deleteTarget(targetToRemove.id);
+  assert.ok(!afterTargetDel.targets.some((t) => t.id === targetToRemove.id));
+  const afterTdeeDel = await u1.deleteManualTdee("2026-11-19");
+  assert.ok(!afterTdeeDel.manualTdees.some((m) => m.effectiveFrom === "2026-11-19"));
+
   // UK CoFID + Open Food Facts helpers
   assert.ok(searchUkStaples("lentils").length >= 1);
   const parsedOff = parseOpenFoodFactsProduct("5000112637922", {
