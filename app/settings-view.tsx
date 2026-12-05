@@ -10,6 +10,7 @@ import { ReminderSettings } from "./reminder-settings";
 import { MacroTargetEditor, type EditingMacroTarget } from "./macro-target-editor";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode, type Ref } from "react";
 import { CopyButton } from "../components/copy-button";
+import { GoogleConnectLink } from "../components/google-connect-link";
 import {
   AlertTriangle,
   ArrowDownToLine,
@@ -1130,7 +1131,7 @@ export function SettingsView({
 
                 {google.available && (
                   <div style={{ display: "grid", gap: ".32rem" }}>
-                    <a
+                    <GoogleConnectLink
                       href={
                         missingWriteScopes || twoWaySync || google.canWriteNutrition || google.canWriteWeights
                           ? "/api/integrations/google/connect?write=1"
@@ -1142,7 +1143,7 @@ export function SettingsView({
                       {missingWriteScopes && google.status !== "reconnect_required"
                         ? "Reconnect for sleep & 2-way permissions (keep data)"
                         : "Reconnect Google Health (keep data)"}
-                    </a>
+                    </GoogleConnectLink>
                     <p className="muted" style={{ fontSize: ".74rem", margin: 0 }}>
                       Refreshes Google sign-in &amp; scopes without deleting history.
                     </p>

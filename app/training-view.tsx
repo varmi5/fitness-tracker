@@ -5,6 +5,7 @@ import { useEffect, useState, type ChangeEvent } from "react";
 import { ArrowLeft, ChevronLeft, ChevronRight, RefreshCw, SlidersHorizontal, Upload } from "lucide-react";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { BevelScoreRing } from "../components/bevel-widgets";
+import { GoogleConnectLink } from "../components/google-connect-link";
 import { FitbitPulseIcon, FlameBurnIcon, FootstepsIcon } from "../components/icons";
 import { MuscleFreshnessMap, muscleState } from "../components/muscle-map-svg";
 import type { StrainActivityBreakdown } from "../lib/strain-data";
@@ -922,9 +923,9 @@ export function TrainingView({
             <h3>Unlock Recovery Insights</h3>
             <p>Connect Google Health or a wearable in Settings to unlock Sleep, Resting HR, and HRV readiness.</p>
             {canStartGoogleLink(google) ? (
-              <a className="unlock-btn" href="/api/integrations/google/connect">
+              <GoogleConnectLink className="unlock-btn" href="/api/integrations/google/connect">
                 Connect Google Health
-              </a>
+              </GoogleConnectLink>
             ) : (
               <button type="button" className="unlock-btn" onClick={() => onOpenSettings()}>
                 {google.available ? "Google Health access in Settings" : "Configure in Settings"}
@@ -1033,9 +1034,9 @@ export function TrainingView({
                   <h3>Unlock Cardio Load</h3>
                   <p>Connect Google Health or a wearable in Settings to track heart-rate load.</p>
                   {canStartGoogleLink(google) ? (
-                    <a className="unlock-btn" href="/api/integrations/google/connect">
+                    <GoogleConnectLink className="unlock-btn" href="/api/integrations/google/connect">
                       Connect Google Health
-                    </a>
+                    </GoogleConnectLink>
                   ) : (
                     <button type="button" className="unlock-btn" onClick={() => onOpenSettings()}>
                       {google.available ? "Google Health access in Settings" : "Open Settings"}

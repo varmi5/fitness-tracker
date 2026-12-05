@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { CopyButton } from "../components/copy-button";
+import { GoogleConnectLink } from "../components/google-connect-link";
 import {
   AppleHealthIcon,
   FitbitBrandIcon,
@@ -490,8 +491,8 @@ export function OnboardingWizard({
                 </div>
                 {google.connected ? (
                   google.status === "reconnect_required"
-                    ? <a href={`/api/integrations/google/connect?returnTo=onboarding-1${google.canWriteNutrition || google.canWriteWeights ? "&write=1" : ""}`}
-                        className="unlock-btn">Reconnect Google Health</a>
+                    ? <GoogleConnectLink href={`/api/integrations/google/connect?returnTo=onboarding-1${google.canWriteNutrition || google.canWriteWeights ? "&write=1" : ""}`}
+                        className="unlock-btn">Reconnect Google Health</GoogleConnectLink>
                     : <div className="pill teal-soft" style={{ justifySelf: "start" }}>
                         <CheckCircle2 size={14} /> Connected{google.accountLabel ? ` · ${google.accountLabel}` : ""}
                       </div>

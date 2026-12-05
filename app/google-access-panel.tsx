@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import { GoogleConnectLink } from "../components/google-connect-link";
 import type { GoogleIntegrationStatus } from "./types";
 
 export function canStartGoogleLink(google: GoogleIntegrationStatus) {
@@ -48,7 +49,7 @@ export function GoogleAccessPanel({ google, connectHref }: { google: GoogleInteg
   }
 
   if (!google.available || mode === "disabled") return <p className="ow-detail">New Google Health connections are currently unavailable.</p>;
-  if (mode === "public") return <a className="unlock-btn" href={connectHref}>Connect Google Health</a>;
+  if (mode === "public") return <GoogleConnectLink className="unlock-btn" href={connectHref}>Connect Google Health</GoogleConnectLink>;
 
   return (
     <div className="google-access-panel">
@@ -56,7 +57,7 @@ export function GoogleAccessPanel({ google, connectHref }: { google: GoogleInteg
       {status === "pending" && <p role="status" className="ow-detail">Request received for <strong>{requestedEmail}</strong>. Check here for approval.</p>}
       {status === "approved" && <p role="status" className="ow-detail">Your access is ready. Choose <strong>{requestedEmail}</strong> when Google opens.</p>}
       {status === "revoked" && <p role="status" className="ow-detail">This access request has closed.</p>}
-      {status === "approved" && !editing && <a className="unlock-btn" href={connectHref}>Connect Google Health</a>}
+      {status === "approved" && !editing && <GoogleConnectLink className="unlock-btn" href={connectHref}>Connect Google Health</GoogleConnectLink>}
       {(status === "approved" || status === "pending") && !editing && (
         <button type="button" className="secondary compact" onClick={() => setEditing(true)}>Change Google email</button>
       )}
