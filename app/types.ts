@@ -1,3 +1,4 @@
+import { formatSourceLabel } from "../lib/source-priority";
 import type {
   DailyNutritionView,
   EnergyRecord,
@@ -167,5 +168,5 @@ export function sleepAttribution(sleep: SleepRecord | null | undefined, timezone
   const date = new Date(`${sleep.day}T12:00:00Z`).toLocaleDateString("en-GB", { timeZone: "UTC", day: "numeric", month: "short" });
   const end = sleep.sleepEnd ? new Date(sleep.sleepEnd) : null;
   const time = end && Number.isFinite(end.getTime()) ? end.toLocaleTimeString("en-GB", { timeZone: timezone, hour: "2-digit", minute: "2-digit" }) : null;
-  return `${sleep.day < displayedDay ? "Previous completed sleep" : "Completed sleep"} · ${date}${time ? `, ended ${time}` : ""} · ${sleep.source}`;
+  return `${sleep.day < displayedDay ? "Previous completed sleep" : "Completed sleep"} · ${date}${time ? `, ended ${time}` : ""} · ${formatSourceLabel(sleep.source)}`;
 }

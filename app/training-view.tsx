@@ -95,7 +95,10 @@ function loadPercent(
       subtitle: "Recent / baseline load",
     };
   }
-  return { pct: null, subtitle: "Calibrating baseline" };
+  return {
+    pct: null,
+    subtitle: status ? `${status.baselineDays}/${status.requiredDays}d baseline` : "Calibrating baseline",
+  };
 }
 
 export function TrainingView({
@@ -914,12 +917,14 @@ export function TrainingView({
             <div>
               <span className="eyebrow">Recovery</span>
               <div style={{ display: "flex", alignItems: "baseline", gap: ".45rem", marginTop: ".1rem" }}>
-                <strong className="num" style={{ fontSize: "1.2rem" }}>
+                <strong className="num" style={{ fontSize: "1.2rem", color: effectiveRecovery == null ? "var(--muted-2)" : undefined }}>
                   {effectiveRecovery != null ? `${Math.round(effectiveRecovery)}%` : "—"}
                 </strong>
-                <span style={{ fontSize: ".78rem", color: "var(--muted)" }}>
+                <span style={{ fontSize: ".78rem", color: recoveryPending ? "var(--muted-2)" : "var(--muted)" }}>
                   {recoveryPending
-                    ? recoveryStateLabel
+                    ? selectedDay < today
+                      ? "No sleep recorded"
+                      : recoveryStateLabel
                     : `${fmtSleep(dayRecovery?.metrics.sleepMinutes ?? null)} sleep${
                         dayRecovery?.metrics.restingHrBpm != null
                           ? ` · ${Math.round(dayRecovery.metrics.restingHrBpm)} bpm RHR`
@@ -1018,7 +1023,7 @@ export function TrainingView({
               )}
             </div>
             {showRecoveryCard && (
-              <p style={{ fontSize: ".76rem", color: "var(--muted)", margin: 0 }}>{effectiveRecovery == null ? "Sync sleep & vitals in Settings to unlock strain guidance." : target.guidance}</p>
+              <p style={{ fontSize: ".76rem", color: "var(--muted)", margin: 0 }}>{effectiveRecovery == null ? (wearableConnected ? "No sleep recorded for strain guidance." : "Sync sleep & vitals in Settings to unlock strain guidance.") : target.guidance}</p>
             )}
             {(() => {
               const m = dayStrain?.muscularStrain ?? 0;

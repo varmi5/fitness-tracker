@@ -18,6 +18,7 @@ import {
 } from "../lib/metrics";
 import type { DailyNutritionView } from "../lib/nutrition-data";
 import { addDays } from "../lib/nutrition-model";
+import { formatSourceLabel } from "../lib/source-priority";
 import type { TrendMetricKind } from "./metric-trends-modal";
 import { PhysiqueCheckinView } from "./physique-checkin-view";
 import type { NutritionHistory, NutritionSettings, PulseInsightsView, TrackerSnapshot } from "./types";
@@ -549,7 +550,7 @@ export function MeasurementsView({
                     {dayPulse.fitnessLevel.category ?? "Recorded"}
                   </strong>
                   {latestVo2Max != null ? ` (${Number(latestVo2Max.toFixed(1))} ml/kg/min` : ""}
-                  {vo2Record ? ` · ${vo2Record.source} ${vo2Record.day})` : latestVo2Max != null ? ")" : ""}
+                  {vo2Record ? ` · ${formatSourceLabel(vo2Record.source)} ${vo2Record.day})` : latestVo2Max != null ? ")" : ""}
                 </div>
               )}
 

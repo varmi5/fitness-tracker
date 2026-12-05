@@ -86,28 +86,30 @@ export function BevelScoreRing({
               />
             </>
           )}
-          <circle
-            cx={cx}
-            cy={cy}
-            r={r}
-            fill="none"
-            stroke={color}
-            strokeWidth={strokeWidth}
-            strokeLinecap="round"
-            strokeDasharray={circ}
-            strokeDashoffset={value == null ? circ : dashOffset}
-            transform={`rotate(-90 ${cx} ${cy})`}
-            className="bevel-ring-progress"
-          />
+          {value != null && (
+            <circle
+              cx={cx}
+              cy={cy}
+              r={r}
+              fill="none"
+              stroke={color}
+              strokeWidth={strokeWidth}
+              strokeLinecap="round"
+              strokeDasharray={circ}
+              strokeDashoffset={dashOffset}
+              transform={`rotate(-90 ${cx} ${cy})`}
+              className="bevel-ring-progress"
+            />
+          )}
         </svg>
         <div className="bevel-ring-center">
-          <strong className="num" style={{ color: value == null ? "var(--muted)" : "var(--text)" }}>
+          <strong className="num" style={{ color: value == null ? "var(--muted-2)" : "var(--text)" }}>
             {displayText ?? (value == null ? "—" : Math.round(value))}
           </strong>
         </div>
       </div>
-      <span className="bevel-ring-label">{label}</span>
-      {sublabel && <span className="bevel-ring-sub">{sublabel}</span>}
+      <span className="bevel-ring-label" style={value == null ? { color: "var(--muted-2)" } : undefined}>{label}</span>
+      {sublabel && <span className="bevel-ring-sub" style={value == null ? { color: "var(--muted-2)" } : undefined}>{sublabel}</span>}
     </div>
   );
 

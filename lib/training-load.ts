@@ -265,9 +265,6 @@ export async function getTrainingLoadSummary(
   const cardioSeries = computeEwmaSeries(
     days.map((d) => ({ day: d.day, rawLoad: d.cRaw, confidence: d.confidence })),
   );
-  const muscularSeries = computeEwmaSeries(
-    days.map((d) => ({ day: d.day, rawLoad: d.mRaw, confidence: d.confidence })),
-  );
 
   const muscleTotals = Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 0])) as Record<MuscleGroup, number>;
   const muscleWorkingSets = Object.fromEntries(MUSCLE_GROUPS.map((m) => [m, 0])) as Record<MuscleGroup, number>;
@@ -281,7 +278,29 @@ export async function getTrainingLoadSummary(
     }
   }
   const [sourceOptions] = await db.select({ rules: nutritionPreference.sourceSettings }).from(nutritionPreference).where(eq(nutritionPreference.userId, userId));
-  const workouts = isSourceVisible(sourceOptions?.rules.workouts, "hevy") ? dedupeHevyWorkouts(await db
+  const hevyVisible = isSourceVisible(sourceOptions?.rules.workouts, "hevy");
+  const [earliestHevy] = hevyVisible
+    ? await db
+        .select({ day: hevyWorkout.day })
+        .from(hevyWorkout)
+        .where(and(eq(hevyWorkout.userId, userId), lte(hevyWorkout.day, to)))
+        .orderBy(asc(hevyWorkout.day))
+        .limit(1)
+    : [];
+  const earliestHevyDay = earliestHevy?.day ?? null;
+  const muscularSeries = computeEwmaSeries(
+    days.map((d) => ({
+      day: d.day,
+      rawLoad: d.mRaw,
+      confidence:
+        d.mRaw > 0
+          ? "complete"
+          : earliestHevyDay != null && d.day >= earliestHevyDay
+            ? "rest"
+            : d.confidence,
+    })),
+  );
+  const workouts = hevyVisible ? dedupeHevyWorkouts(await db
     .select()
     .from(hevyWorkout)
     .where(and(eq(hevyWorkout.userId, userId), gte(hevyWorkout.day, historyFrom), lte(hevyWorkout.day, to)))

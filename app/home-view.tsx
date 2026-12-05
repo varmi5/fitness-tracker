@@ -7,6 +7,7 @@ import { MealCategoryIcon } from "../components/icons";
 import type { DailyNutritionView, MealRecord } from "../lib/nutrition-data";
 import { addDays, isCalorieGoalMet, newestMealsFirst } from "../lib/nutrition-model";
 import { computeTargetStrain } from "../lib/strain-engine";
+import { formatSourceLabel } from "../lib/source-priority";
 import { metrics, summary, weightReadingsThrough } from "../lib/metrics";
 import { EnergyCard } from "./energy-card";
 import type { TrendMetricKind } from "./metric-trends-modal";
@@ -209,8 +210,10 @@ export function HomeView({
   const sleepScore = pulseSleep?.score ?? null;
   const sleepPct = sleepScore;
   const recoveryStateLabel = recoveryAvailabilityLabel(dayPulse?.recovery.availability);
-  const vitalsPending = showSleepAndRecovery && recoveryScore == null && sleepMinutes == null;
   const daySteps = daily.energy?.steps ?? null;
+  const hasDaytimeActivity = (daySteps != null && daySteps > 0) || (overallStrain != null && overallStrain > 0) || Boolean(daily.energy?.source);
+  const noSleepRecorded = showSleepAndRecovery && sleepMinutes == null && (viewDay < calendarToday || hasDaytimeActivity);
+  const vitalsPending = showSleepAndRecovery && recoveryScore == null && sleepMinutes == null && !noSleepRecorded;
   const stepPct = daySteps != null && stepGoal > 0 ? Math.min(100, Math.round((daySteps / stepGoal) * 100)) : 0;
 
   const sameDayWorkouts = (dayStrain?.activities ?? [])
@@ -291,7 +294,7 @@ export function HomeView({
               value={recoveryScore}
               displayText={recoveryScore == null ? "—" : `${recoveryScore}%`}
               pct={recoveryScore ?? 0}
-              color="var(--recovery-color)"
+              color={recoveryScore == null ? "var(--muted-2)" : "var(--recovery-color)"}
               sublabel={
                 effectiveRecoveryBand === "optimal"
                   ? "Optimal"
@@ -299,7 +302,9 @@ export function HomeView({
                     ? "Moderate"
                     : effectiveRecoveryBand === "strained"
                       ? "Strained"
-                      : recoveryStateLabel
+                      : noSleepRecorded
+                        ? "No sleep recorded"
+                        : recoveryStateLabel
               }
               onClick={openTrainingView}
             />
@@ -314,11 +319,15 @@ export function HomeView({
                     : formatDurationMinutes(sleepMinutes)
               }
               pct={sleepPct ?? 0}
-              color="var(--sleep-color)"
+              color={sleepMinutes == null ? "var(--muted-2)" : "var(--sleep-color)"}
               sublabel={
                 sleepMinutes == null
-                  ? "Pending"
-                  : `${formatDurationMinutes(sleepMinutes)} · ${sleepScore == null ? "Duration only" : "Estimate"}`
+                  ? noSleepRecorded
+                    ? "No sleep recorded"
+                    : "Pending"
+                  : sleepScore != null
+                    ? formatDurationMinutes(sleepMinutes)
+                    : "Duration only"
               }
               onClick={() => setSleepDetailOpen((v) => !v)}
               expanded={sleepDetailOpen}
@@ -446,9 +455,14 @@ export function HomeView({
 
         {showSleepAndRecovery && (
           <p className="metric-provenance">
-            {daySleep || !napMinutes ? sleepAttribution(daySleep, daily.timezone, calendarToday) : "Nap recorded"}
-            {napMinutes > 0 && ` · ${formatDurationMinutes(napMinutes)} ${napCount > 1 ? `across ${napLabel}` : "nap"}`}.
-            {sleepScore != null && " Scores are estimates."}
+            {daySleep
+              ? sleepAttribution(daySleep, daily.timezone, calendarToday)
+              : napMinutes > 0
+                ? "Nap recorded"
+                : noSleepRecorded
+                  ? `No sleep recorded${daily.energy?.source ? ` · Synced from ${formatSourceLabel(daily.energy.source)}` : ""}`
+                  : "Awaiting sleep sync"}
+            {napMinutes > 0 && ` · ${formatDurationMinutes(napMinutes)} ${napCount > 1 ? `across ${napLabel}` : "nap"}`}
           </p>
         )}
 
@@ -741,7 +755,7 @@ export function HomeView({
                       {workout.title}
                     </strong>
                     <span className="pill" style={{ fontSize: ".68rem", padding: ".1rem .45rem", flexShrink: 0 }}>
-                      {workout.source}
+                      {formatSourceLabel(workout.source)}
                     </span>
                   </div>
                   <div style={{ fontSize: ".75rem", color: "var(--muted)", marginTop: ".12rem", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>

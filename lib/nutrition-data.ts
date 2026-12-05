@@ -1,4 +1,5 @@
 import { metricPreference, type SourcePreference, type SourceSettings } from "./data-source-settings";
+import { formatSourceLabel } from "./source-priority";
 import { MealPhotoError, validateMealPhotoDataUrl } from "./meal-photos";
 import { saveSleepSession } from "./sleep-session-data";
 import { adjustDaySteps, loadPostMidnightStepShifts } from "./step-window";
@@ -1336,7 +1337,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
         },
       });
       if (input.weightKg != null) {
-        await upsertSyncedWeight(tx, userId, input.day, input.weightKg, `Synced from ${input.source} energy`);
+        await upsertSyncedWeight(tx, userId, input.day, input.weightKg, `Synced from ${formatSourceLabel(input.source)} energy`);
       }
     });
     return daily(input.day);
