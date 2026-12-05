@@ -480,56 +480,91 @@
   margin: 0;
   display: grid;
   justify-items: center;
+  gap: .55rem;
+  width: 100%;
   min-width: 0;
+  overflow: hidden;
+}
+
+.phoneTrack {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  padding: .25rem 0 .35rem;
+}
+
+.phoneTrack::-webkit-scrollbar {
+  display: none;
+}
+
+.phoneSlide {
+  margin: 0;
+  flex: 0 0 100%;
+  width: 100%;
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
+  display: grid;
+  justify-items: center;
+  padding-inline: .35rem;
 }
 
 .phoneFrame {
-  position: relative;
-  display: block;
-  width: min(100%, 296px);
-  aspect-ratio: 9 / 19.5;
-  padding: 9px;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  border-radius: 36px;
+  width: min(100%, 286px);
+  padding: 8px;
+  border-radius: 32px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
   background: #14151c;
-  box-shadow: 0 22px 46px rgba(24, 28, 44, 0.24);
-  touch-action: pan-y pinch-zoom;
-  white-space: normal;
-  transition: transform 160ms ease;
-}
-
-.phoneFrame:hover {
-  transform: translateY(-2px);
+  box-shadow: var(--silk-raised);
 }
 
 .phoneScreen {
-  position: relative;
   width: 100%;
-  height: 100%;
   overflow: hidden;
-  border-radius: 27px;
+  border-radius: 24px;
   background: #000;
+  line-height: 0;
 }
 
 .phoneScreen img {
-  object-fit: contain;
+  display: block;
+  width: 100%;
+  height: auto;
 }
 
-.phoneZoomPill {
-  position: absolute;
-  right: 18px;
-  bottom: 18px;
-  display: inline-flex;
+.phoneDots {
+  display: flex;
   align-items: center;
-  gap: .3rem;
-  padding: .3rem .6rem;
+  justify-content: center;
+  gap: .15rem;
+}
+
+.phoneDot {
+  min-width: 24px;
+  min-height: 32px;
+  padding: .35rem .22rem;
+  border: 0;
   border-radius: 999px;
-  background: rgba(20, 21, 28, 0.84);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  color: #fff;
-  font-size: .72rem;
-  font-weight: 660;
-  backdrop-filter: blur(8px);
+  background: transparent;
+  box-shadow: none;
+}
+
+.phoneDotBar {
+  display: block;
+  width: 8px;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(46, 48, 64, 0.22);
+  transition: width 180ms ease, background-color 180ms ease;
+}
+
+.phoneDotActive .phoneDotBar {
+  width: 22px;
+  background: var(--indigo-fill);
 }
 
 .galleryControls {
@@ -557,64 +592,10 @@
   font-variant-numeric: tabular-nums;
 }
 
-.zoomHint {
+.swipeHint {
   margin-left: .25rem;
   color: var(--quiet);
   font-size: .8rem;
-}
-
-.lightboxBackdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  display: grid;
-  place-items: center;
-  padding: 1rem;
-  background: rgba(15, 17, 26, 0.82);
-  backdrop-filter: blur(8px);
-}
-
-.lightboxContent {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  gap: .75rem;
-  width: min(100%, 480px);
-  height: min(92dvh, 860px);
-}
-
-.lightboxBar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: .75rem;
-  color: #fff;
-}
-
-.lightboxClose {
-  display: inline-flex;
-  align-items: center;
-  gap: .35rem;
-  min-height: 40px;
-  padding: .4rem .8rem;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  background: rgba(255, 255, 255, 0.14);
-  color: #fff;
-  font-size: .84rem;
-  font-weight: 660;
-}
-
-.lightboxImageWrap {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  border-radius: 20px;
-  overflow: hidden;
-  background: #000;
-}
-
-.lightboxImageWrap img {
-  object-fit: contain;
 }
 
 .steps {
@@ -752,5 +733,5 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .heroActions a, .galleryControls button, .phoneFrame { transition: none; }
+  .heroActions a, .galleryControls button, .phoneDotBar { transition: none; }
 }
