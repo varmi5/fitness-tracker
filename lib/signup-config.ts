@@ -1,4 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
+import { and, eq, lte } from "drizzle-orm";
+import type { AuthDatabase } from "./auth";
+import { verification } from "./schema";
 
 export function signupMode(env: Record<string, string | undefined> = process.env) {
   const mode = env.SIGNUP_MODE ?? "closed";
@@ -21,8 +24,47 @@ export async function sendEmail(to: string, subject: string, text: string) {
     method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.RESEND_API_KEY}` },
     body: JSON.stringify({ from: process.env.EMAIL_FROM, to, subject, text }),
     signal: AbortSignal.timeout(8000),
+  }).catch((error: unknown) => {
+    console.warn("Resend request failed", { timeout: error instanceof Error && error.name === "TimeoutError" });
+    throw new Error("FitnessTrackr could not send an email.");
   });
-  if (!response.ok) throw new Error("FitnessTrackr could not send an email.");
+  if (!response.ok) {
+    console.warn("Resend rejected an email", { status: response.status });
+    throw new Error("FitnessTrackr could not send an email.");
+  }
+  const result = await response.json().catch(() => null);
+  if (typeof result?.id === "string" && /^[\w-]{1,80}$/.test(result.id)) {
+    console.info("Resend accepted an email", { messageId: result.id });
+  }
+}
+
+export async function sendAccountVerification(
+  db: AuthDatabase,
+  send: typeof sendEmail,
+  user: { id: string; email: string },
+  url: string,
+) {
+  // Share the cooldown across sign-up, sign-in and resend, even across app processes.
+  const id = `fitness:verification-email:${user.id}`;
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + 60_000);
+  const [claim] = await db.insert(verification)
+    .values({ id, identifier: id, value: "", expiresAt, createdAt: now, updatedAt: now })
+    .onConflictDoUpdate({
+      target: verification.id,
+      set: { expiresAt, updatedAt: now },
+      setWhere: lte(verification.expiresAt, now),
+    })
+    .returning({ id: verification.id });
+  if (!claim) return;
+
+  try {
+    await send(user.email, "Verify your FitnessTrackr email", url);
+  } catch {
+    await db.delete(verification).where(and(eq(verification.id, id), eq(verification.updatedAt, now)));
+    // Public resend still gives the same response for every address.
+    console.warn("A verification email could not be submitted for delivery");
+  }
 }
 
 export async function verifyTurnstile(token: string, origin: string) {

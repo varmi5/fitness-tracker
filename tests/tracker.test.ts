@@ -154,34 +154,56 @@ test("new members must verify their address before signing in, and cannot choose
   const email = "member@example.test";
   const password = randomBytes(24).toString("hex");
   const messages: string[] = [];
+  let failNextSend = false;
   const config = {
     baseURL,
     mode: "invite",
     secret: randomBytes(32).toString("hex"),
     sendEmail: async (recipient: string, _subject: string, url: string) => {
       assert.equal(recipient, email);
+      if (failNextSend) {
+        failNextSend = false;
+        throw new Error("Simulated provider failure");
+      }
       messages.push(url);
     },
   };
   const registration = createAuth(db, config, false, true);
   const regularAuth = createAuth(db, config);
-  const post = (path: string, body: object) => new Request(baseURL + "/api/auth" + path, {
+  const post = (path: string, body: object, ip = "192.0.2.1") => new Request(baseURL + "/api/auth" + path, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Origin: baseURL },
+    headers: { "Content-Type": "application/json", Origin: baseURL, "cf-connecting-ip": ip },
     body: JSON.stringify(body),
   });
   const details = { email, password, name: "Member", role: "owner" };
   assert.equal((await regularAuth.handler(post("/sign-up/email", details))).ok, false);
   const signup = await registration.handler(post("/sign-up/email", details));
   assert.equal(signup.status, 200);
-  assert.equal((await signup.json()).user.role, "member");
+  const member = (await signup.json()).user;
+  assert.equal(member.role, "member");
   assert.equal(signup.headers.get("set-cookie"), null);
+  assert.equal(messages.length, 1);
+
+  const duplicate = await registration.handler(post("/sign-up/email", details));
+  assert.equal(duplicate.status, 200);
   assert.equal(messages.length, 1);
 
   const credentials = { email, password };
   const unverified = await regularAuth.handler(post("/sign-in/email", credentials));
   assert.equal(unverified.status, 403);
   assert.equal((await unverified.json()).code, "EMAIL_NOT_VERIFIED");
+  const resend = (ip = "192.0.2.1", address = email) => regularAuth.handler(post("/send-verification-email", { email: address }, ip));
+  assert.deepEqual(await (await resend()).json(), { status: true });
+  assert.equal(messages.length, 1);
+
+  await pg.query("update verification set expires_at = now() - interval '1 minute' where id = $1",
+    [`fitness:verification-email:${member.id}`]);
+  failNextSend = true;
+  assert.deepEqual(await (await resend()).json(), { status: true });
+  assert.equal(messages.length, 1);
+
+  const retries = await Promise.all([resend("192.0.2.2"), resend("192.0.2.3")]);
+  for (const retry of retries) assert.deepEqual(await retry.json(), { status: true });
   assert.equal(messages.length, 2);
 
   const verification = await regularAuth.handler(new Request(messages[1]));
@@ -189,4 +211,7 @@ test("new members must verify their address before signing in, and cannot choose
   const verified = await regularAuth.handler(post("/sign-in/email", credentials));
   assert.equal(verified.status, 200);
   assert.ok(verified.headers.get("set-cookie"));
+  const inactive = await Promise.all([resend("192.0.2.4"), resend("192.0.2.5", "missing@example.test")]);
+  for (const response of inactive) assert.deepEqual(await response.json(), { status: true });
+  assert.equal(messages.length, 2);
 });
