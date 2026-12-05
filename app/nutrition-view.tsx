@@ -4,7 +4,7 @@ import { foodEmoji } from "../lib/food-emoji";
 import { diaryMealContainsAlcohol } from "../lib/alcohol-diary";
 
 import dynamic from "next/dynamic";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, Plus, Trash2, TrendingUp } from "lucide-react";
 import { CalorieSlider, EnergyBalanceScale } from "../components/bevel-widgets";
 import {
@@ -106,6 +106,55 @@ export function NutritionView({
   const [moveTargetDay, setMoveTargetDay] = useState(selectedDay);
   const [subView, setSubView] = useState<"diary" | "trends">("diary");
   const [balanceWindow, setBalanceWindow] = useState<"7d" | "30d">("7d");
+  const [burnMode, setBurnMode] = useState<"watch" | "custom">("watch");
+  const [customTdeeInput, setCustomTdeeInput] = useState(() => String(settings.targetToday || 2300));
+
+  useEffect(() => {
+    try {
+      const savedMode = window.localStorage.getItem("fitnesstrackr:balanceBurnMode");
+      const savedTdee = window.localStorage.getItem("fitnesstrackr:balanceCustomTdee");
+      if (savedMode === "custom" || savedMode === "watch") setBurnMode(savedMode);
+      if (savedTdee && Number.isFinite(Number(savedTdee))) setCustomTdeeInput(savedTdee);
+    } catch { /* ignore storage errors */ }
+  }, []);
+
+  function updateBurnMode(next: "watch" | "custom") {
+    setBurnMode(next);
+    try { window.localStorage.setItem("fitnesstrackr:balanceBurnMode", next); } catch { /* ignore */ }
+  }
+  function updateCustomTdee(raw: string) {
+    setCustomTdeeInput(raw);
+    try { window.localStorage.setItem("fitnesstrackr:balanceCustomTdee", raw); } catch { /* ignore */ }
+  }
+
+  const parsedCustomTdee = Number(customTdeeInput.replace(",", "."));
+  const customTdeeActive = burnMode === "custom" && Number.isFinite(parsedCustomTdee) && parsedCustomTdee >= 800 && parsedCustomTdee <= 10000;
+
+  const effectiveHistory30 = useMemo(() => {
+    if (!customTdeeActive) return history30;
+    const tdee = Math.round(parsedCustomTdee);
+    return {
+      ...history30,
+      days: history30.days.map((d) => ({
+        ...d,
+        energy: {
+          day: d.day,
+          activeKcal: d.energy?.activeKcal ?? null,
+          steps: d.energy?.steps ?? null,
+          activeZoneMinutes: d.energy?.activeZoneMinutes ?? null,
+          weightKg: d.energy?.weightKg ?? null,
+          distanceMeters: d.energy?.distanceMeters ?? null,
+          floors: d.energy?.floors ?? null,
+          syncedAt: d.energy?.syncedAt ?? null,
+          totalKcal: tdee,
+          source: "manual" as const,
+          complete: true,
+        },
+        deficit: d.totals.calories != null ? Math.round(tdee - d.totals.calories) : null,
+        provisional: !d.diaryComplete && d.day === today,
+      })),
+    };
+  }, [customTdeeActive, history30, parsedCustomTdee, today]);
 
   const isBulkMode = Boolean(settings.bulkMode);
   const dayGoalMet = isCalorieGoalMet(dayView.totals.calories, dayView.target, isBulkMode);
@@ -123,8 +172,8 @@ export function NutritionView({
   const anchorEnd = selectedDay <= today ? today : selectedDay;
   const weekDays = Array.from({ length: 7 }, (_, i) => addDays(anchorEnd, i - 6));
 
-  const weekSummary = summarizeWindow(history30, addDays(today, -6));
-  const monthSummary = summarizeWindow(history30, addDays(today, -29));
+  const weekSummary = summarizeWindow(effectiveHistory30, addDays(today, -6));
+  const monthSummary = summarizeWindow(effectiveHistory30, addDays(today, -29));
 
   const calPct =
     dayView.totals.calories == null || dayView.target <= 0
@@ -215,7 +264,7 @@ export function NutritionView({
 
       {/* 7-Day Energy Balance Scale promoted right below Calories */}
       <EnergyBalanceScale
-        title="7-Day Energy Balance"
+        title={customTdeeActive ? `7-Day Energy Balance · TDEE ${Math.round(parsedCustomTdee).toLocaleString("en-GB")}` : "7-Day Energy Balance"}
         avgDeficitKcal={weekSummary.avgDeficit}
         isBulkMode={isBulkMode}
         pairedDays={weekSummary.comparableDays}
@@ -419,8 +468,36 @@ export function NutritionView({
           </button>
         </div>
 
+        <section className="card" style={{ display: "grid", gap: ".5rem", padding: ".75rem .9rem" }} aria-label="Energy burn source">
+          <div className="split-row" style={{ gap: ".5rem", flexWrap: "wrap" }}>
+            <span className="eyebrow">Burn basis</span>
+            <div className="segments" role="group" aria-label="Energy balance burn basis">
+              <button type="button" aria-pressed={burnMode === "watch"} onClick={() => updateBurnMode("watch")}>Watch / Fitbit</button>
+              <button type="button" aria-pressed={burnMode === "custom"} onClick={() => updateBurnMode("custom")}>Custom TDEE</button>
+            </div>
+          </div>
+          {burnMode === "custom" && (
+            <div className="split-row" style={{ gap: ".6rem", alignItems: "center" }}>
+              <label style={{ flex: 1, minWidth: 0 }}>
+                <span className="sr-only">Custom daily TDEE (kcal)</span>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={800}
+                  max={10000}
+                  step={25}
+                  value={customTdeeInput}
+                  onChange={(e) => updateCustomTdee(e.target.value)}
+                  placeholder="e.g. 2350"
+                />
+              </label>
+              <span style={{ fontSize: ".76rem", color: "var(--muted)", flexShrink: 0 }}>kcal/day · saved on device</span>
+            </div>
+          )}
+        </section>
+
         <EnergyBalanceScale
-          title={balanceWindow === "7d" ? "7-Day Energy Balance" : "30-Day Energy Balance"}
+          title={`${balanceWindow === "7d" ? "7-Day" : "30-Day"} Energy Balance${customTdeeActive ? ` · TDEE ${Math.round(parsedCustomTdee).toLocaleString("en-GB")}` : ""}`}
           avgDeficitKcal={activeStats.avgDeficit}
           isBulkMode={isBulkMode}
           pairedDays={activeStats.comparableDays}
@@ -445,7 +522,7 @@ export function NutritionView({
           </div>
         </section>
 
-        <NutritionTrends history={history30} tracker={tracker} trackingMode={settings.trackingMode} weightPreference={settings.sourceSettings?.weight} bulkMode={isBulkMode} proteinTargetG={dayView.macroTargets.proteinG} span={balanceWindow === "7d" ? 7 : 30} onSpanChange={(next) => setBalanceWindow(next === 7 ? "7d" : "30d")} />
+        <NutritionTrends history={effectiveHistory30} tracker={tracker} trackingMode={settings.trackingMode} weightPreference={settings.sourceSettings?.weight} bulkMode={isBulkMode} proteinTargetG={dayView.macroTargets.proteinG} span={balanceWindow === "7d" ? 7 : 30} onSpanChange={(next) => setBalanceWindow(next === 7 ? "7d" : "30d")} />
       </>
     );
   }

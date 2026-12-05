@@ -53,7 +53,8 @@ type DrilldownPage =
   | { kind: "cardio" }
   | { kind: "muscles" }
   | { kind: "recovery" }
-  | { kind: "activity"; id: string };
+  | { kind: "activities" }
+  | { kind: "activity"; id: string; activity?: StrainActivityBreakdown; day?: string; fromHistory?: boolean };
 
 function fmtDur(seconds: number | null): string {
   if (seconds == null || seconds <= 0) return "—";
@@ -118,10 +119,33 @@ export function TrainingView({
   const loads = loadPayload?.to === selectedDay ? loadPayload : null;
   const [loadsBusy, setLoadsBusy] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [historyRange, setHistoryRange] = useState<14 | 30 | 90>(30);
+  const [activityFilter, setActivityFilter] = useState<"all" | "strength" | "cardio" | "walking">("all");
+  const [historyDaysByRange, setHistoryDaysByRange] = useState<Record<number, DailyStrainView[]>>({});
+  const [historyBusy, setHistoryBusy] = useState(false);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "instant" });
   }, [page]);
+
+  useEffect(() => {
+    if (page?.kind !== "activities" || historyDaysByRange[historyRange]) return;
+    const controller = new AbortController();
+    setHistoryBusy(true);
+    const from = addDays(today, -(historyRange - 1));
+    fetch(`/api/strain?from=${from}&to=${today}`, { cache: "no-store", signal: controller.signal })
+      .then(async (res) => (res.ok ? ((await res.json()) as { days?: DailyStrainView[] }) : null))
+      .then((payload) => {
+        if (!controller.signal.aborted && payload?.days) {
+          setHistoryDaysByRange((prev) => ({ ...prev, [historyRange]: payload.days! }));
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!controller.signal.aborted) setHistoryBusy(false);
+      });
+    return () => controller.abort();
+  }, [page?.kind, historyRange, today, historyDaysByRange]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -236,13 +260,13 @@ export function TrainingView({
   // FULL-PAGE BEVEL DRILL-DOWN VIEWS
   // ===========================================================================
   if (page) {
-    const backHeader = (title: string, badge?: React.ReactNode) => (
+    const backHeader = (title: string, badge?: React.ReactNode, onBack: () => void = () => setPage(null)) => (
       <div className="page-header sticky-subpage-header" style={{ marginBottom: ".2rem" }}>
         <div style={{ display: "flex", alignItems: "center", gap: ".6rem", width: "100%", justifyContent: "space-between" }}>
           <button
             type="button"
             className="secondary compact"
-            onClick={() => setPage(null)}
+            onClick={onBack}
             style={{ minHeight: "36px", padding: ".25rem .7rem" }}
           >
             <ArrowLeft size={16} /> Back
@@ -542,15 +566,110 @@ export function TrainingView({
       );
     }
 
+    if (page.kind === "activities") {
+      const daysList = historyDaysByRange[historyRange] ?? [];
+      const rows = [...daysList]
+        .sort((a, b) => b.day.localeCompare(a.day))
+        .flatMap((d) =>
+          (d.activities ?? [])
+            .filter((act) => act.kind !== "walking" || act.walkingDetail?.totalSteps != null)
+            .filter((act) => activityFilter === "all" || act.kind === activityFilter)
+            .map((act) => ({ day: d.day, act })),
+        );
+      const workoutRows = rows.filter((r) => r.act.kind !== "walking");
+      const totalSecs = rows.reduce((s, r) => s + (r.act.durationSeconds ?? 0), 0);
+      const strengthCnt = rows.filter((r) => r.act.kind === "strength").length;
+      const cardioCnt = rows.filter((r) => r.act.kind === "cardio").length;
+      return (
+        <>
+          {backHeader("Activities History", <span className="pill">{rows.length}</span>)}
+          <div className="segments" role="group" aria-label="Activity history range">
+            {([14, 30, 90] as const).map((r) => (
+              <button key={r} type="button" aria-pressed={historyRange === r} onClick={() => setHistoryRange(r)}>
+                {r}D
+              </button>
+            ))}
+          </div>
+          <div className="pill-tabs" role="tablist" aria-label="Filter activities">
+            {([["all", "All"], ["strength", "Strength"], ["cardio", "Cardio"], ["walking", "Walking"]] as const).map(([k, label]) => (
+              <button key={k} type="button" role="tab" aria-selected={activityFilter === k} onClick={() => setActivityFilter(k)}>
+                {label}
+              </button>
+            ))}
+          </div>
+          {rows.length > 0 && (
+            <>
+              <div className="energy-strip" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))", marginTop: 0 }}>
+                <div className="energy-cell"><span>Workouts</span><strong className="num">{workoutRows.length}</strong></div>
+                <div className="energy-cell"><span>Total Time</span><strong className="num">{fmtDur(totalSecs)}</strong></div>
+                <div className="energy-cell"><span>Strength / Cardio</span><strong className="num">{strengthCnt} / {cardioCnt}</strong></div>
+              </div>
+              <div className="chart-takeaway is-info">
+                {rows.length} recorded sessions over {historyRange}d · tap any row for HR, zones &amp; sets
+              </div>
+            </>
+          )}
+          <section className="card" style={{ display: "grid", gap: ".2rem" }}>
+            {historyBusy && !daysList.length ? (
+              <p className="empty">Loading {historyRange}D activities…</p>
+            ) : rows.length === 0 ? (
+              <p className="empty">No matching activities in the last {historyRange} days.</p>
+            ) : (
+              rows.map(({ day, act }) => {
+                const dayLabel = new Date(`${day}T12:00:00Z`).toLocaleDateString("en-GB", {
+                  timeZone: "UTC", weekday: "short", day: "numeric", month: "short",
+                });
+                return (
+                  <button
+                    key={`${day}-${act.id}`}
+                    type="button"
+                    className="compact-row-btn"
+                    onClick={() => setPage({ kind: "activity", id: act.id, activity: act, day, fromHistory: true })}
+                  >
+                    <div>
+                      <div className="meal-title-row">
+                        <span className={`pill ${act.kind === "strength" ? "protein-soft" : act.kind === "cardio" ? "teal-soft" : "accent-soft"}`}>
+                          {act.kind === "strength" ? <FlameBurnIcon size={12} /> : act.kind === "cardio" ? <FitbitPulseIcon size={12} /> : <FootstepsIcon size={12} />}
+                          {act.source}
+                        </span>
+                        <strong>{act.title}</strong>
+                      </div>
+                      <div className="meal-meta" style={{ marginTop: ".2rem" }}>
+                        <span>{dayLabel}</span>
+                        {act.durationSeconds != null && <span>{fmtDur(act.durationSeconds)}</span>}
+                        {act.avgHrBpm != null && <span className="num">Avg {act.avgHrBpm} bpm</span>}
+                        {act.mRaw > 0 && <span className="num">Muscular {act.mRaw}</span>}
+                        {act.kind === "walking" && act.walkingDetail?.totalSteps != null && (
+                          <span className="num">{act.walkingDetail.totalSteps.toLocaleString("en-GB")} steps</span>
+                        )}
+                      </div>
+                    </div>
+                    <div style={{ display: "inline-flex", alignItems: "center", gap: ".35rem" }}>
+                      <strong className="num">{act.kind === "walking" && act.status === "incomplete" ? "—" : `+${act.overallPointsContribution.toFixed(1)}`}</strong>
+                      <ChevronRight size={16} style={{ color: "var(--muted)" }} />
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </section>
+        </>
+      );
+    }
+
     if (page.kind === "activity") {
-      const act = dayActivities.find((a) => a.id === page.id);
+      const act = page.activity ?? dayActivities.find((a) => a.id === page.id);
+      const goBack = () => setPage(page.fromHistory ? { kind: "activities" } : null);
+      const actDateLabel = page.day
+        ? new Date(`${page.day}T12:00:00Z`).toLocaleDateString("en-GB", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" })
+        : formattedDate;
       if (act?.kind === "walking") {
         const steps = act.walkingDetail;
         return <>
-          {backHeader("Daily Walking")}
+          {backHeader("Daily Walking", undefined, goBack)}
           <section className="card" aria-label="Daily steps" style={{ display: "grid", gap: ".55rem" }}>
             <div className="split-row">
-              <span>{formattedDate}</span>
+              <span>{actDateLabel}</span>
               {steps?.totalSteps != null && <small>{act.source}</small>}
             </div>
             {steps?.totalSteps == null ? <p className="metric-provenance">No step data for this day.</p> : <>
@@ -581,7 +700,7 @@ export function TrainingView({
         }
         return (
           <>
-            {backHeader(act.title, <span className="pill teal-soft">+{act.overallPointsContribution.toFixed(1)} pts</span>)}
+            {backHeader(act.title, <span className="pill teal-soft">+{act.overallPointsContribution.toFixed(1)} pts</span>, goBack)}
             <section className="card" style={{ display: "grid", gap: ".75rem" }}>
               <div className="energy-strip" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))", marginTop: 0 }}>
                 <div className="energy-cell">
@@ -1021,11 +1140,13 @@ export function TrainingView({
         )}
       </div>
 
-      {/* Daily Strain Breakdown (Tap any activity → Full-Page Workout Detail) */}
+      {/* Daily Strain Breakdown (Tap any activity → Full-Page Workout Detail, or History → all past activities) */}
       <section className="card" aria-label="Daily Strain Breakdown" style={{ display: "grid", gap: ".2rem" }}>
         <div className="split-row" style={{ marginBottom: ".25rem" }}>
           <h2 style={{ fontSize: "1rem", margin: 0 }}>{selectedDay === today ? "Today's Activities" : `Activities · ${formattedDate}`}</h2>
-          <span className="pill">{dayActivities.filter((activity) => activity.kind !== "walking" || activity.walkingDetail?.totalSteps != null).length}</span>
+          <button type="button" className="silk-chip-btn" onClick={() => setPage({ kind: "activities" })}>
+            History ({dayActivities.filter((activity) => activity.kind !== "walking" || activity.walkingDetail?.totalSteps != null).length}) <ChevronRight size={13} />
+          </button>
         </div>
 
         {loading ? (

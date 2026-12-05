@@ -414,9 +414,14 @@ export function MeasurementsView({
           </button>
         )}
 
-        {metrics
-          .filter((metric, index) => metric.key !== "weight" && (index < 4 || readingsFor(readings, metric).length > 0))
-          .map((metric) => {
+        {(() => {
+          const wearableCount = (isFitbitMode && latestBodyFat != null ? 1 : 0) + (isFitbitMode && latestVo2Max != null ? 1 : 0);
+          const list = metrics.filter((metric, index) => metric.key !== "weight" && (index < 4 || readingsFor(readings, metric).length > 0));
+          if ((1 + wearableCount + list.length) % 2 === 1) {
+            const extra = metrics.find((metric) => metric.key !== "weight" && !list.some((m) => m.key === metric.key));
+            if (extra) list.push(extra);
+          }
+          return list.map((metric) => {
             const { latest, change, weekly } = summary(readingsFor(readings, metric), today);
             return (
               <button
@@ -441,7 +446,8 @@ export function MeasurementsView({
                 </div>
               </button>
             );
-          })}
+          });
+        })()}
       </div>
 
       {/* Ratios & Recomp */}
