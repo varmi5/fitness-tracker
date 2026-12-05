@@ -977,7 +977,7 @@ export function OnboardingWizard({
             ) : selectedLlm === "gemini" ? (
               <div style={{ display: "grid", gap: ".55rem", minWidth: 0 }}>
                 <ul className="connector-steps" style={{ listStyle: "disc" }}>
-                  <li><strong>Gemini Web:</strong> Open <a href="https://gemini.google.com" target="_blank" rel="noreferrer">gemini.google.com</a> → <strong>Settings &amp; help → Connected Apps / Custom Apps → Add a custom app</strong>.</li>
+                  <li><strong>Gemini Web:</strong> Open <a href="https://gemini.google.com" target="_blank" rel="noreferrer">gemini.google.com</a> → <strong>Customise → Connectors → Add a custom app</strong>.</li>
                   <li>Paste <code>{mcpUrl}</code> and sign in with OAuth (personal Google account + Keep Activity on).</li>
                   <li><strong>Gemini CLI:</strong> Run the command below, open <code>gemini</code>, then run <code>/mcp auth fitnesstrackr</code>:</li>
                 </ul>

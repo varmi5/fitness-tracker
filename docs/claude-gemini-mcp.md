@@ -24,7 +24,7 @@
 ## Google Gemini
 
 - **Gemini Web (`https://gemini.google.com`):**
-  - Go to **Settings & help → Connected Apps / Custom Apps → Add a custom app**
+  - Go to **Customise → Connectors → Add a custom app**
   - Requires a personal Google account with Keep Activity turned on where supported
   - Paste `https://<your-domain>/mcp` and complete OAuth
 - **Gemini CLI:**

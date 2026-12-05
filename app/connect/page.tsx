@@ -39,7 +39,7 @@ export default function Page() {
 
       <h2>Gemini (web, CLI &amp; Enterprise)</h2>
       <ul className="connector-steps" style={{ listStyle: "disc" }}>
-        <li><strong>Gemini Web:</strong> Open <a href="https://gemini.google.com" target="_blank" rel="noreferrer">gemini.google.com</a> → <strong>Settings &amp; help → Connected Apps / Custom Apps → Add a custom app</strong>.</li>
+        <li><strong>Gemini Web:</strong> Open <a href="https://gemini.google.com" target="_blank" rel="noreferrer">gemini.google.com</a> → <strong>Customise → Connectors → Add a custom app</strong>.</li>
         <li>Paste <code style={{ overflowWrap: "anywhere", wordBreak: "break-all" }}>{mcpUrl}</code> and complete OAuth (personal Google account + Keep Activity on).</li>
         <li><strong>Gemini CLI:</strong> Run the command below, open <code>gemini</code>, then run <code>/mcp auth fitnesstrackr</code>:
           <pre className="prompt-preview-box" style={{ marginTop: ".5rem" }}>{geminiCli}</pre>
