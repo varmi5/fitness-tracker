@@ -38,14 +38,13 @@ export async function sendEmail(to: string, subject: string, text: string) {
   }
 }
 
-export async function sendAccountVerification(
+export async function withVerificationEmailCooldown(
   db: AuthDatabase,
-  send: typeof sendEmail,
-  user: { id: string; email: string },
-  url: string,
+  userId: string,
+  send: () => Promise<void>,
 ) {
-  // Share the cooldown across sign-up, sign-in and resend, even across app processes.
-  const id = `fitness:verification-email:${user.id}`;
+  // Claim the cooldown before generating a code so a skipped resend cannot replace it.
+  const id = `fitness:verification-email:${userId}`;
   const now = new Date();
   const expiresAt = new Date(now.getTime() + 60_000);
   const [claim] = await db.insert(verification)
@@ -59,7 +58,7 @@ export async function sendAccountVerification(
   if (!claim) return;
 
   try {
-    await send(user.email, "Verify your FitnessTrackr email", url);
+    await send();
   } catch {
     await db.delete(verification).where(and(eq(verification.id, id), eq(verification.updatedAt, now)));
     // Public resend still gives the same response for every address.

@@ -2,13 +2,14 @@ import { oauthProvider } from "@better-auth/oauth-provider";
 import { passkey } from "@better-auth/passkey";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { jwt } from "better-auth/plugins";
+import { emailOTP, jwt } from "better-auth/plugins";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { allowedMcpCallback, mcpResource, scopes } from "./mcp-config";
 import * as schema from "./schema";
-import { sendAccountVerification } from "./signup-config";
+import { withVerificationEmailCooldown } from "./signup-config";
 
 export type AuthDatabase = PgDatabase<PgQueryResultHKT, typeof schema>;
+const VERIFICATION_CODE_MINUTES = 10;
 
 export interface AuthConfig {
   baseURL: string;
@@ -52,7 +53,29 @@ export function createAuth(db: AuthDatabase, config: AuthConfig, creatingOwner =
     }),
   ] as const;
 
-  return betterAuth({
+  async function sendVerificationCode(email: string, otp: string) {
+    await config.sendEmail?.(email, "Your FitnessTrackr verification code",
+      `Your FitnessTrackr verification code is ${otp}.\n\nEnter this code in FitnessTrackr within ${VERIFICATION_CODE_MINUTES} minutes.\n\nIf you didn’t request it, you can ignore this email.`);
+  }
+
+  const otp = emailOTP({
+    expiresIn: VERIFICATION_CODE_MINUTES * 60,
+    otpLength: 6,
+    allowedAttempts: 5,
+    storeOTP: "encrypted",
+    sendVerificationOTP: ({ email, otp }) => sendVerificationCode(email, otp),
+  });
+  // Only enable account verification. Code creation is server-only and runs
+  // through the existing resend endpoint's account checks and cooldown.
+  const verificationCodes = {
+    ...otp,
+    endpoints: {
+      createVerificationOTP: otp.endpoints.createVerificationOTP,
+      verifyEmailOTP: otp.endpoints.verifyEmailOTP,
+    },
+  };
+
+  const auth = betterAuth({
     baseURL:
       allowedOrigins.length > 1
         ? {
@@ -70,9 +93,13 @@ export function createAuth(db: AuthDatabase, config: AuthConfig, creatingOwner =
       sendResetPassword: config.sendEmail ? ({ user, url }) => config.sendEmail!(user.email, "Reset your FitnessTrackr password", url) : undefined },
     emailVerification: config.sendEmail ? {
       sendOnSignUp: true,
-      sendOnSignIn: true,
-      sendVerificationEmail: async ({ user: { id, email }, url }) => {
-        if (email) await sendAccountVerification(db, config.sendEmail!, { id, email }, url);
+      sendOnSignIn: false,
+      sendVerificationEmail: async ({ user: { id, email } }): Promise<void> => {
+        if (!email) return;
+        await withVerificationEmailCooldown(db, id, async () => {
+          const code: string = await auth.api.createVerificationOTP({ body: { email, type: "email-verification" } });
+          await sendVerificationCode(email, code);
+        });
       },
     } : undefined,
     plugins: [
@@ -80,6 +107,7 @@ export function createAuth(db: AuthDatabase, config: AuthConfig, creatingOwner =
         ? passkey({ rpName: "FitnessTrackr" })
         : passkey({ rpName: "FitnessTrackr", rpID: new URL(config.baseURL).hostname, origin: primaryOrigin }),
       ...(mcpActive ? oauthPlugins : []),
+      ...(config.sendEmail ? [verificationCodes] : []),
     ],
     session: { expiresIn: 90 * 86400, updateAge: 86400 },
     advanced: {
@@ -116,4 +144,5 @@ export function createAuth(db: AuthDatabase, config: AuthConfig, creatingOwner =
       },
     },
   });
+  return auth;
 }

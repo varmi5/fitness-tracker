@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { createEmailVerificationToken } from "better-auth/api";
 import { average, movingAverage, recomp, summary, weeklyWeightTrend, weightReadingsThrough, weightTrend, type Reading } from "../lib/metrics";
 import { createAuth } from "../lib/auth";
 import { signupMode } from "../lib/signup-config";
@@ -153,19 +154,19 @@ test("new members must verify their address before signing in, and cannot choose
   const baseURL = "http://localhost:3000";
   const email = "member@example.test";
   const password = randomBytes(24).toString("hex");
-  const messages: string[] = [];
+  const messages: Array<{ recipient: string; text: string }> = [];
   let failNextSend = false;
   const config = {
     baseURL,
     mode: "invite",
     secret: randomBytes(32).toString("hex"),
-    sendEmail: async (recipient: string, _subject: string, url: string) => {
-      assert.equal(recipient, email);
+    sendEmail: async (recipient: string, subject: string, text: string) => {
+      assert.equal(subject, "Your FitnessTrackr verification code");
       if (failNextSend) {
         failNextSend = false;
         throw new Error("Simulated provider failure");
       }
-      messages.push(url);
+      messages.push({ recipient, text });
     },
   };
   const registration = createAuth(db, config, false, true);
@@ -183,21 +184,31 @@ test("new members must verify their address before signing in, and cannot choose
   assert.equal(member.role, "member");
   assert.equal(signup.headers.get("set-cookie"), null);
   assert.equal(messages.length, 1);
+  assert.equal(messages[0].recipient, email);
+  assert.doesNotMatch(messages[0].text, /https?:\/\//);
+  const firstCode = messages[0].text.match(/\b[0-9]{6}\b/)?.[0];
+  assert.ok(firstCode);
 
   const duplicate = await registration.handler(post("/sign-up/email", details));
   assert.equal(duplicate.status, 200);
   assert.equal(messages.length, 1);
 
   const credentials = { email, password };
-  const unverified = await regularAuth.handler(post("/sign-in/email", credentials));
+  const unverified = await regularAuth.handler(post("/sign-in/email", credentials, "192.0.2.10"));
   assert.equal(unverified.status, 403);
   assert.equal((await unverified.json()).code, "EMAIL_NOT_VERIFIED");
   const resend = (ip = "192.0.2.1", address = email) => regularAuth.handler(post("/send-verification-email", { email: address }, ip));
+  const verify = (otp: string, ip = "192.0.2.11", address = email) =>
+    regularAuth.handler(post("/email-otp/verify-email", { email: address, otp }, ip));
   assert.deepEqual(await (await resend()).json(), { status: true });
   assert.equal(messages.length, 1);
 
-  await pg.query("update verification set expires_at = now() - interval '1 minute' where id = $1",
-    [`fitness:verification-email:${member.id}`]);
+  const [stored] = (await pg.query<{ value: string }>("select value from verification where identifier = $1", [`email-verification-otp-${email}`])).rows;
+  assert.doesNotMatch(stored.value, new RegExp(`^${firstCode}:`));
+  assert.equal((await verify(firstCode, "192.0.2.12", "missing@example.test")).status, 400);
+  await pg.query("update verification set expires_at = now() - interval '1 minute' where id = $1 or identifier = $2",
+    [`fitness:verification-email:${member.id}`, `email-verification-otp-${email}`]);
+  assert.equal((await (await verify(firstCode)).json()).code, "OTP_EXPIRED");
   failNextSend = true;
   assert.deepEqual(await (await resend()).json(), { status: true });
   assert.equal(messages.length, 1);
@@ -206,12 +217,28 @@ test("new members must verify their address before signing in, and cannot choose
   for (const retry of retries) assert.deepEqual(await retry.json(), { status: true });
   assert.equal(messages.length, 2);
 
-  const verification = await regularAuth.handler(new Request(messages[1]));
-  assert.equal(verification.status, 302);
+  const latestCode = messages[1].text.match(/\b[0-9]{6}\b/)?.[0];
+  assert.ok(latestCode);
+  const wrongCode = latestCode === "000000" ? "000001" : "000000";
+  assert.equal((await (await verify(wrongCode)).json()).code, "INVALID_OTP");
+  const verification = await verify(latestCode, "192.0.2.13");
+  assert.equal(verification.status, 200);
+  assert.equal(verification.headers.get("set-cookie"), null);
+  assert.equal((await verify(latestCode)).status, 400);
+  assert.equal((await regularAuth.handler(post("/sign-in/email-otp", { email, otp: latestCode }))).status, 404);
   const verified = await regularAuth.handler(post("/sign-in/email", credentials));
   assert.equal(verified.status, 200);
   assert.ok(verified.headers.get("set-cookie"));
   const inactive = await Promise.all([resend("192.0.2.4"), resend("192.0.2.5", "missing@example.test")]);
   for (const response of inactive) assert.deepEqual(await response.json(), { status: true });
   assert.equal(messages.length, 2);
+
+  const legacyEmail = "legacy-member@example.test";
+  const legacySignup = await registration.handler(post("/sign-up/email", { ...details, email: legacyEmail }));
+  const legacy = (await legacySignup.json()).user;
+  const token = await createEmailVerificationToken(config.secret, legacyEmail, undefined, 3_600, { userId: legacy.id });
+  const link = new URL("/api/auth/verify-email", baseURL);
+  link.search = new URLSearchParams({ token, callbackURL: "/" }).toString();
+  assert.equal((await regularAuth.handler(new Request(link))).status, 302);
+  assert.equal((await regularAuth.handler(post("/sign-in/email", { email: legacyEmail, password }, "192.0.2.14"))).status, 200);
 });
