@@ -1,6 +1,14 @@
-export const MAX_MEAL_PHOTO_DATA_URL_CHARS = 260_000;
-const MAX_DOWNLOAD_BYTES = 8_000_000;
-const MAX_FALLBACK_RAW_BYTES = 180_000;
+export const MAX_MEAL_PHOTO_DATA_URL_CHARS = 700_000;
+const MAX_DOWNLOAD_BYTES = 12_000_000;
+const MAX_FALLBACK_RAW_BYTES = 500_000;
+
+export interface CompressedMealPhoto {
+  dataUrl: string;
+  mimeType: string;
+  width: number | null;
+  height: number | null;
+  byteLength: number;
+}
 
 export class MealPhotoError extends Error {
   readonly status: number;
@@ -14,7 +22,7 @@ export class MealPhotoError extends Error {
 export function validateMealPhotoDataUrl(value: string): string {
   const trimmed = value.trim();
   if (trimmed.length > MAX_MEAL_PHOTO_DATA_URL_CHARS) {
-    throw new MealPhotoError("Meal photo is too large after compression (max ~195 KB).", 400);
+    throw new MealPhotoError("Meal photo is too large after compression (max ~520 KB).", 400);
   }
   if (!/^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(trimmed)) {
     throw new MealPhotoError("Invalid meal photo format. Expected base64 WebP, JPEG, or PNG image.", 400);
@@ -32,7 +40,13 @@ export function isAllowedOpenAiFileUrl(rawUrl: string): boolean {
   if (url.protocol !== "https:") return false;
   if (url.username || url.password) return false;
   const host = url.hostname.toLowerCase();
-  return host === "oaiusercontent.com" || host.endsWith(".oaiusercontent.com");
+  return (
+    host === "oaiusercontent.com" ||
+    host.endsWith(".oaiusercontent.com") ||
+    host === "openai.com" ||
+    host.endsWith(".openai.com") ||
+    host.endsWith(".blob.core.windows.net")
+  );
 }
 
 function normalizeMimeHint(mimeHint?: string): "webp" | "jpeg" | "png" | null {
@@ -43,28 +57,42 @@ function normalizeMimeHint(mimeHint?: string): "webp" | "jpeg" | "png" | null {
   return null;
 }
 
-export async function compressMealPhotoBuffer(buffer: Buffer, mimeHint?: string): Promise<string> {
+export async function compressMealPhotoBuffer(buffer: Buffer, mimeHint?: string): Promise<CompressedMealPhoto> {
   if (!buffer.length) {
     throw new MealPhotoError("Uploaded meal photo is empty.", 400);
   }
   if (buffer.length > MAX_DOWNLOAD_BYTES) {
-    throw new MealPhotoError("Uploaded meal photo exceeds the 8 MB limit.", 400);
+    throw new MealPhotoError("Uploaded meal photo exceeds the 12 MB limit.", 400);
   }
 
   try {
     const sharpMod = await import("sharp");
     const sharpFn = sharpMod.default;
-    const out = await sharpFn(buffer)
+    const { data, info } = await sharpFn(buffer)
       .rotate()
-      .resize({ width: 480, height: 480, fit: "inside", withoutEnlargement: true })
-      .webp({ quality: 72 })
-      .toBuffer();
-    return validateMealPhotoDataUrl(`data:image/webp;base64,${out.toString("base64")}`);
+      .resize({ width: 1080, height: 1080, fit: "inside", withoutEnlargement: true })
+      .webp({ quality: 82 })
+      .toBuffer({ resolveWithObject: true });
+    const dataUrl = validateMealPhotoDataUrl(`data:image/webp;base64,${data.toString("base64")}`);
+    return {
+      dataUrl,
+      mimeType: "image/webp",
+      width: info.width ?? null,
+      height: info.height ?? null,
+      byteLength: info.size ?? data.length,
+    };
   } catch (err) {
     if (err instanceof MealPhotoError) throw err;
     const fallbackType = normalizeMimeHint(mimeHint);
     if (fallbackType && buffer.length <= MAX_FALLBACK_RAW_BYTES) {
-      return validateMealPhotoDataUrl(`data:image/${fallbackType};base64,${buffer.toString("base64")}`);
+      const dataUrl = validateMealPhotoDataUrl(`data:image/${fallbackType};base64,${buffer.toString("base64")}`);
+      return {
+        dataUrl,
+        mimeType: `image/${fallbackType}`,
+        width: null,
+        height: null,
+        byteLength: buffer.length,
+      };
     }
     throw new MealPhotoError("Could not decode or compress that meal photo.", 400);
   }
@@ -73,16 +101,30 @@ export async function compressMealPhotoBuffer(buffer: Buffer, mimeHint?: string)
 export async function fetchAndCompressOpenAiMealPhoto(
   downloadUrl: string,
   fetcher: typeof fetch = fetch,
-): Promise<string> {
-  if (!isAllowedOpenAiFileUrl(downloadUrl)) {
-    throw new MealPhotoError("Photo download URL must use https on oaiusercontent.com.", 400);
+): Promise<CompressedMealPhoto> {
+  let currentUrl = downloadUrl;
+  let response: Response | null = null;
+  for (let hops = 0; hops < 4; hops++) {
+    if (!isAllowedOpenAiFileUrl(currentUrl)) {
+      throw new MealPhotoError("Photo download URL must use https on an allowed OpenAI file host.", 400);
+    }
+    response = await fetcher(currentUrl, {
+      signal: AbortSignal.timeout(12_000),
+      redirect: "manual",
+    });
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.get("location");
+      if (!location) {
+        throw new MealPhotoError(`ChatGPT file redirect missing location (${response.status}).`, 502);
+      }
+      currentUrl = new URL(location, currentUrl).toString();
+      continue;
+    }
+    break;
   }
-  const response = await fetcher(downloadUrl, {
-    signal: AbortSignal.timeout(10_000),
-    redirect: "error",
-  });
-  if (!response.ok) {
-    throw new MealPhotoError(`Failed to fetch photo from ChatGPT (${response.status}).`, 502);
+
+  if (!response || !response.ok) {
+    throw new MealPhotoError(`Failed to fetch photo from ChatGPT (${response?.status ?? 502}).`, 502);
   }
   const contentType = response.headers.get("content-type") ?? "";
   if (!contentType.toLowerCase().startsWith("image/")) {
@@ -90,7 +132,7 @@ export async function fetchAndCompressOpenAiMealPhoto(
   }
   const contentLengthHeader = Number(response.headers.get("content-length") ?? 0);
   if (Number.isFinite(contentLengthHeader) && contentLengthHeader > MAX_DOWNLOAD_BYTES) {
-    throw new MealPhotoError("Uploaded meal photo exceeds the 8 MB limit.", 400);
+    throw new MealPhotoError("Uploaded meal photo exceeds the 12 MB limit.", 400);
   }
   const arrayBuffer = await response.arrayBuffer();
   const buffer = Buffer.from(arrayBuffer);

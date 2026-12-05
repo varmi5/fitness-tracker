@@ -189,43 +189,59 @@ export function fitnessMcp(userId: string, permissions: string[], db: AuthDataba
     { write: true, summarize: (input) => `${input.category}: ${input.name}` },
   );
 
+  const openAiMealPhotoSchema = z.object({
+    download_url: z.string(),
+    file_id: z.string(),
+    mime_type: z.string().optional(),
+    file_name: z.string().optional(),
+  }).strict();
+
   register(
     "attach_meal_photo",
-    "Attach a compressed plate photo to an existing logged meal when mealPhotosEnabled is true in ChatGPT settings. Only call for real food/plate photos (never nutrition labels, barcodes, or app screenshots) after asking or being asked by the user.",
+    "Attach the user's original plated meal photo to an existing logged meal when mealPhotosEnabled is true in ChatGPT settings. Only pass real food/plate photos (never nutrition labels, barcodes, or app screenshots) after asking or being asked by the user. ChatGPT populates photo automatically via openai/fileParams; do not pass base64 manually.",
     z.object({
       mealId: z.uuid(),
-      photo: z.union([
-        z.object({
-          download_url: z.string().url(),
-          file_id: z.string().optional(),
-          mime_type: z.string().optional(),
-          file_name: z.string().optional(),
-        }),
-        z.string().min(1),
-      ]),
+      photo: openAiMealPhotoSchema,
+      idempotencyKey: z.string().trim().min(1).max(128).optional(),
     }),
     async (input) => {
       const prefs = await data.settings();
       if (!prefs.mealPhotosEnabled) {
         throw new NutritionError("Meal plate photos are disabled in Settings → AI Assistants → ChatGPT.", 403);
       }
-      let photoData: string;
-      if (typeof input.photo === "string") {
-        photoData = input.photo;
-      } else {
-        try {
-          photoData = await fetchAndCompressOpenAiMealPhoto(input.photo.download_url);
-        } catch (err) {
-          throw new NutritionError(
-            err instanceof MealPhotoError ? err.message : "Could not process meal photo.",
-            err instanceof MealPhotoError ? err.status : 400,
-          );
-        }
+      let compressed;
+      try {
+        compressed = await fetchAndCompressOpenAiMealPhoto(input.photo.download_url);
+      } catch (err) {
+        throw new NutritionError(
+          err instanceof MealPhotoError ? err.message : "Could not process meal photo.",
+          err instanceof MealPhotoError ? err.status : 400,
+        );
       }
-      const saved = await data.saveMealPhoto(input.mealId, photoData);
-      return { mealId: saved.id, saved: true, byteLength: saved.photoData?.length ?? 0 };
+      const saved = await data.saveMealPhoto(input.mealId, compressed.dataUrl);
+      return {
+        saved: true,
+        mealId: saved.id,
+        fileId: input.photo.file_id,
+        mimeType: compressed.mimeType,
+        width: compressed.width,
+        height: compressed.height,
+        byteLength: compressed.byteLength,
+        hasPhoto: true,
+      };
     },
     { write: true, extraMeta: { "openai/fileParams": ["photo"] }, summarize: ({ mealId }) => mealId },
+  );
+
+  register(
+    "delete_meal_photo",
+    "Remove the attached plate photo from a logged meal without deleting the meal or its calories.",
+    z.object({ mealId: z.uuid() }),
+    async ({ mealId }) => {
+      await data.saveMealPhoto(mealId, null);
+      return { deleted: true, mealId, hasPhoto: false };
+    },
+    { write: true, destructive: true, summarize: ({ mealId }) => mealId },
   );
 
   register(

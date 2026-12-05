@@ -219,8 +219,9 @@ test("MCP server enforces read vs write scopes and executes meal + energy tools 
 
   const rwListed = (await rwClient.listTools()).tools;
   const rwTools = rwListed.map((t) => t.name);
-  assert.equal(rwTools.length, 29);
+  assert.equal(rwTools.length, 30);
   assert.ok(rwTools.includes("attach_meal_photo"));
+  assert.ok(rwTools.includes("delete_meal_photo"));
   assert.equal(rwTools.includes("set_nutrition_targets"), false);
   assert.equal(rwTools.includes("set_logging_reminders"), false);
   assert.equal(rwListed.find((t) => t.name === "update_meal")?.annotations?.destructiveHint, true);
@@ -1443,8 +1444,9 @@ test("MCP streak, body measurement and training load tools enforce scopes and us
   await Promise.all([rwClient.close(), rwServer.close()]);
 });
 
-test("attach_meal_photo enforces opt-in toggle, SSRF rules, sharp compression, and per-user gallery isolation", async () => {
+test("attach_meal_photo enforces opt-in toggle, strict openai/fileParams schema, SSRF redirects, 1080p WebP compression, and deletion", async () => {
   assert.equal(isAllowedOpenAiFileUrl("https://files.oaiusercontent.com/file-abc/plate.jpg"), true);
+  assert.equal(isAllowedOpenAiFileUrl("https://oaidalleapiprodscus.blob.core.windows.net/plate.jpg"), true);
   assert.equal(isAllowedOpenAiFileUrl("http://files.oaiusercontent.com/plate.jpg"), false);
   assert.equal(isAllowedOpenAiFileUrl("https://localhost:3000/plate.jpg"), false);
   assert.equal(isAllowedOpenAiFileUrl("https://127.0.0.1/plate.jpg"), false);
@@ -1453,11 +1455,14 @@ test("attach_meal_photo enforces opt-in toggle, SSRF rules, sharp compression, a
 
   const sharpMod = await import("sharp");
   const samplePng = await sharpMod.default({
-    create: { width: 640, height: 640, channels: 3, background: { r: 210, g: 120, b: 60 } },
+    create: { width: 1152, height: 1536, channels: 3, background: { r: 210, g: 120, b: 60 } },
   }).png().toBuffer();
-  const compressedDataUrl = await compressMealPhotoBuffer(samplePng, "image/png");
-  assert.ok(compressedDataUrl.startsWith("data:image/webp;base64,"));
-  assert.ok(compressedDataUrl.length < 20_000);
+  const compressed = await compressMealPhotoBuffer(samplePng, "image/png");
+  assert.equal(compressed.mimeType, "image/webp");
+  assert.equal(compressed.width, 810);
+  assert.equal(compressed.height, 1080);
+  assert.ok(compressed.dataUrl.startsWith("data:image/webp;base64,"));
+  assert.ok(compressed.dataUrl.length < 40_000);
 
   const m1Data = nutritionData(db, "M1");
   const m2Data = nutritionData(db, "M2");
@@ -1477,24 +1482,73 @@ test("attach_meal_photo enforces opt-in toggle, SSRF rules, sharp compression, a
   await Promise.all([rwServer.connect(rwServerT), rwClient.connect(rwClientT)]);
 
   const toolList = await rwClient.listTools();
-  const attachMeta = toolList.tools.find((t) => t.name === "attach_meal_photo")?._meta as Record<string, unknown> | undefined;
+  const attachTool = toolList.tools.find((t) => t.name === "attach_meal_photo");
+  const attachMeta = attachTool?._meta as Record<string, unknown> | undefined;
   assert.deepEqual(attachMeta?.["openai/fileParams"], ["photo"]);
+  const photoSchema = (attachTool?.inputSchema as { properties?: Record<string, { type?: string; required?: string[]; additionalProperties?: boolean }> })?.properties?.photo;
+  assert.equal(photoSchema?.type, "object");
+  assert.deepEqual(photoSchema?.required, ["download_url", "file_id"]);
+  assert.equal(photoSchema?.additionalProperties, false);
 
   const blockedAttach = await rwClient.callTool({
     name: "attach_meal_photo",
-    arguments: { mealId: logged.meal.id, photo: compressedDataUrl },
+    arguments: {
+      mealId: logged.meal.id,
+      photo: { file_id: "file-blocked", download_url: "https://files.oaiusercontent.com/plate.png" },
+    },
   });
   assert.equal(blockedAttach.isError, true);
 
   await m1Data.setPreferences({ mealPhotosEnabled: true });
-  const okAttach = await rwClient.callTool({
-    name: "attach_meal_photo",
-    arguments: { mealId: logged.meal.id, photo: compressedDataUrl },
-  });
-  assert.equal(okAttach.isError ?? false, false);
-  const attachJson = JSON.parse((okAttach.content as { text: string }[])[0].text) as { saved: boolean; byteLength: number };
-  assert.equal(attachJson.saved, true);
-  assert.ok(attachJson.byteLength > 20);
+
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (url === "https://files.oaiusercontent.com/file-test/plate.png") {
+      return new Response(null, { status: 302, headers: { location: "https://oaitest.blob.core.windows.net/plate.png" } });
+    }
+    if (url === "https://oaitest.blob.core.windows.net/plate.png") {
+      return new Response(new Uint8Array(samplePng), { status: 200, headers: { "content-type": "image/png" } });
+    }
+    return originalFetch(input, init);
+  }) as typeof fetch;
+
+  try {
+    const okAttach = await rwClient.callTool({
+      name: "attach_meal_photo",
+      arguments: {
+        mealId: logged.meal.id,
+        idempotencyKey: "photo-test-1",
+        photo: {
+          file_id: "file-test-123",
+          download_url: "https://files.oaiusercontent.com/file-test/plate.png",
+          mime_type: "image/png",
+          file_name: "plate.png",
+        },
+      },
+    });
+    assert.equal(okAttach.isError ?? false, false);
+    const attachJson = JSON.parse((okAttach.content as { text: string }[])[0].text) as {
+      saved: boolean;
+      mealId: string;
+      fileId: string;
+      mimeType: string;
+      width: number;
+      height: number;
+      byteLength: number;
+      hasPhoto: boolean;
+    };
+    assert.equal(attachJson.saved, true);
+    assert.equal(attachJson.mealId, logged.meal.id);
+    assert.equal(attachJson.fileId, "file-test-123");
+    assert.equal(attachJson.mimeType, "image/webp");
+    assert.equal(attachJson.width, 810);
+    assert.equal(attachJson.height, 1080);
+    assert.equal(attachJson.hasPhoto, true);
+    assert.ok(attachJson.byteLength > 100);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 
   const dailyRes = await rwClient.callTool({ name: "get_daily_log", arguments: { day: "2026-11-18" } });
   const dailyJson = JSON.parse((dailyRes.content as { text: string }[])[0].text) as { meals: { id: string; hasPhoto?: boolean; photoData?: string }[] };
@@ -1507,7 +1561,17 @@ test("attach_meal_photo enforces opt-in toggle, SSRF rules, sharp compression, a
   const m2Gallery = await m2Data.mealGallery(20);
   assert.equal(m2Gallery.some((p) => p.id === logged.meal.id), false);
 
-  await assert.rejects(() => m2Data.saveMealPhoto(logged.meal.id, compressedDataUrl), /not found/i);
+  await assert.rejects(() => m2Data.saveMealPhoto(logged.meal.id, compressed.dataUrl), /not found/i);
+
+  const delPhoto = await rwClient.callTool({
+    name: "delete_meal_photo",
+    arguments: { mealId: logged.meal.id },
+  });
+  assert.equal(delPhoto.isError ?? false, false);
+  const delJson = JSON.parse((delPhoto.content as { text: string }[])[0].text) as { deleted: boolean; hasPhoto: boolean };
+  assert.equal(delJson.deleted, true);
+  assert.equal(delJson.hasPhoto, false);
+  assert.equal((await m1Data.mealGallery(20)).some((p) => p.id === logged.meal.id), false);
 
   await Promise.all([rwClient.close(), rwServer.close()]);
 });

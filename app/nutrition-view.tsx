@@ -71,7 +71,7 @@ async function compressImageFileToDataUrl(file: File): Promise<string> {
       el.onerror = () => reject(new Error("Could not load photo."));
       el.src = objectUrl;
     });
-    const maxDim = 480;
+    const maxDim = 1080;
     const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
     const w = Math.max(1, Math.round((img.width || maxDim) * scale));
     const h = Math.max(1, Math.round((img.height || maxDim) * scale));
@@ -81,9 +81,9 @@ async function compressImageFileToDataUrl(file: File): Promise<string> {
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("Canvas unavailable.");
     ctx.drawImage(img, 0, 0, w, h);
-    const webp = canvas.toDataURL("image/webp", 0.72);
+    const webp = canvas.toDataURL("image/webp", 0.82);
     if (webp.startsWith("data:image/webp")) return webp;
-    return canvas.toDataURL("image/jpeg", 0.78);
+    return canvas.toDataURL("image/jpeg", 0.85);
   } finally {
     URL.revokeObjectURL(objectUrl);
   }

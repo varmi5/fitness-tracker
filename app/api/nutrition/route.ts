@@ -1,5 +1,6 @@
 import { logDiaryLoadFailure } from "../../../lib/diary-load-diagnostics";
 import { macroTargetInput } from "../../../lib/macro-targets";
+import { MAX_MEAL_PHOTO_DATA_URL_CHARS } from "../../../lib/meal-photos";
 import { and, eq, inArray, isNull, notLike, or } from "drizzle-orm";
 import { z } from "zod";
 import {
@@ -31,7 +32,7 @@ const mutation = z.discriminatedUnion("action", [
   z.object({ action: z.literal("update"), data: z.unknown() }),
   z.object({ action: z.literal("duplicate"), id: z.uuid(), targetDay: z.iso.date().optional() }),
   z.object({ action: z.literal("delete"), id: z.uuid() }),
-  z.object({ action: z.literal("save-meal-photo"), id: z.uuid(), photoData: z.string().max(260_000).nullable() }),
+  z.object({ action: z.literal("save-meal-photo"), id: z.uuid(), photoData: z.string().max(MAX_MEAL_PHOTO_DATA_URL_CHARS).nullable() }),
   z.object({ action: z.literal("complete"), data: z.object({ day: z.iso.date(), completed: z.boolean().optional() }) }),
   z.object({ action: z.literal("target"), data: targetInput }),
   z.object({ action: z.literal("macro-targets"), data: macroTargetInput }),
