@@ -89,6 +89,11 @@ export function Login({ signup, oauth = false, fromPublicHome = false, returnToP
       {!reset && <label>Password<input type="password" name="password" autoComplete="current-password" required /></label>}
       <button disabled={busy}>{reset ? "Send reset link" : "Sign in"}</button>
     </form>
+    <p aria-live="polite" className={message ? undefined : "sr-only"}>{message}</p>
+    {verificationAddress && <VerificationEmail email={verificationAddress} onVerified={() => {
+      setVerificationAddress("");
+      setMessage("Email verified. Sign in to continue.");
+    }} />}
     {!oauth && <button className="secondary wide" onClick={async () => {
       try {
         const result = await authClient.signIn.passkey();
@@ -101,11 +106,6 @@ export function Login({ signup, oauth = false, fromPublicHome = false, returnToP
       setVerificationAddress("");
       setMessage("");
     }}>{reset ? "Back to sign in" : "Forgot password?"}</button>}
-    <p aria-live="polite">{message}</p>
-    {verificationAddress && <VerificationEmail email={verificationAddress} onVerified={() => {
-      setVerificationAddress("");
-      setMessage("Email verified. Sign in to continue.");
-    }} />}
     {oauth && signup && <Link href="/reset-password">Forgot password?</Link>}
     {!oauth && <Link href="/setup">{signup ? "Create an account" : "Owner setup"}</Link>}
     {fromPublicHome && <Link href="/">Back to home</Link>}
