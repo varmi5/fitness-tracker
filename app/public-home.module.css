@@ -171,29 +171,48 @@
 
 .connectionMap {
   display: grid;
-  grid-template-columns: minmax(0, .96fr) 28px minmax(0, 1.04fr);
+  grid-template-columns: minmax(0, .96fr) auto minmax(0, 1.04fr);
   align-items: center;
   align-content: center;
+  gap: .55rem;
   justify-self: stretch;
   min-width: 0;
   padding: 1.5rem clamp(1.15rem, 3vw, 2.2rem) 1.5rem .5rem;
 }
 
+.mapSourcesBox {
+  display: grid;
+  gap: .52rem;
+  min-width: 0;
+  padding: .68rem;
+  border-radius: 18px;
+  background: #e9ebf3;
+  border: 1px solid rgba(46, 48, 64, 0.09);
+}
+
+.mapGroupLabel {
+  display: block;
+  padding-inline: .15rem;
+  color: var(--quiet);
+  font-size: .7rem;
+  font-weight: 740;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+
 .mapSources {
   display: grid;
-  gap: .62rem;
+  gap: .52rem;
   min-width: 0;
-  padding-right: .68rem;
-  border-right: 1px solid #a5a8ca;
 }
 
 .mapSources > div,
 .mapFitness {
   display: flex;
-  min-height: 50px;
+  min-height: 48px;
   align-items: center;
   gap: .52rem;
-  padding: .56rem .72rem;
+  padding: .52rem .7rem;
   border-radius: .85rem;
   font-size: clamp(.76rem, 1.02vw, .88rem);
   font-weight: 720;
@@ -201,20 +220,11 @@
 }
 
 .mapSources > div {
-  position: relative;
   min-width: 0;
-  background: #e4e6ef;
+  background: #f8f9fc;
   color: var(--ink);
-  border: 1px solid rgba(255, 255, 255, 0.65);
-}
-
-.mapSources > div::after {
-  position: absolute;
-  inset: 50% -.68rem auto auto;
-  width: .68rem;
-  height: 1px;
-  background: #a5a8ca;
-  content: "";
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 2px 6px rgba(46, 48, 64, 0.05);
 }
 
 .iconPair {
@@ -233,24 +243,32 @@
 }
 
 .mapArrow {
-  display: inline-grid;
-  justify-items: center;
-  gap: .18rem;
-  color: var(--indigo-ink);
+  display: grid;
+  place-items: center;
+}
+
+.mapArrowPill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .32rem;
+  padding: .34rem .55rem;
+  border-radius: 999px;
+  background: var(--indigo-fill);
+  color: #fff;
+  font-size: .73rem;
+  font-weight: 740;
+  box-shadow: 0 6px 14px rgba(83, 86, 216, 0.25);
 }
 
 .mapFlowLabel {
   display: none;
-  font-size: .71rem;
-  font-weight: 700;
-  color: var(--quiet);
 }
 
 .mapDestinations {
   display: grid;
   justify-items: stretch;
   min-width: 0;
-  padding-left: .35rem;
 }
 
 .mapConnectorBox {
@@ -274,11 +292,11 @@
   align-items: center;
   justify-content: center;
   gap: .36rem;
-  padding: .24rem .62rem;
+  padding: .26rem .68rem;
   justify-self: center;
   border-radius: 999px;
   background: #ffffff;
-  border: 1px solid rgba(99, 102, 241, 0.25);
+  border: 1.5px solid rgba(99, 102, 241, 0.35);
   color: var(--indigo-ink);
   font-size: .72rem;
   font-weight: 740;
@@ -691,28 +709,33 @@
   }
 }
 
-@media (max-width: 600px) {
+@media (max-width: 680px) {
   .connectionMap {
     grid-template-columns: 1fr;
-    gap: .55rem;
-    padding: .95rem 1.15rem 1.35rem;
+    gap: 0;
+    padding: .9rem 1.15rem 1.35rem;
   }
-  .mapSources {
-    padding-right: 0;
-    border-right: 0;
-    padding-bottom: .1rem;
-  }
-  .mapSources > div::after { display: none; }
   .mapArrow {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: .35rem;
-    padding-block: .15rem;
+    position: relative;
+    padding-block: .65rem;
   }
-  .mapArrow svg { transform: rotate(90deg); }
+  .mapArrow::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    transform: translateX(-50%);
+    background: rgba(99, 102, 241, 0.35);
+  }
+  .mapArrowPill {
+    position: relative;
+    z-index: 1;
+    padding: .32rem .75rem;
+  }
+  .mapArrowPill svg { transform: rotate(90deg); }
   .mapFlowLabel { display: inline; }
-  .mapDestinations { padding-left: 0; }
 }
 
 @media (max-width: 700px) {

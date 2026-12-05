@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowDown, ArrowDownUp, ArrowRight, ArrowUpRight, Bot, Dumbbell, Plug, Utensils } from "lucide-react";
+import { ArrowDownUp, ArrowRight, ArrowUpRight, Bot, Dumbbell, Plug, Utensils } from "lucide-react";
 import {
   AppleHealthIcon,
   ChatGptBrandIcon,
@@ -41,7 +41,6 @@ export function PublicHome({ signup }: { signup: boolean }) {
               <Link href={signup ? "/setup" : "/sign-in"} className={styles.primary}>
                 {signup ? "Create an account" : "Sign in"} <ArrowRight size={18} aria-hidden="true" />
               </Link>
-              <a href="#examples" className={styles.secondary}>See how it works <ArrowDown size={17} aria-hidden="true" /></a>
             </div>
           </div>
 
@@ -50,31 +49,36 @@ export function PublicHome({ signup }: { signup: boolean }) {
             role="img"
             aria-label="Google Health, Fitbit, Apple Health or Garmin, and Hevy sync into FitnessTrackr, which acts as a 2-way MCP connector with ChatGPT, Claude, Gemini, and Meta Muse."
           >
-            <div className={styles.mapSources} aria-hidden="true">
-              <div>
-                <span className={styles.iconPair}>
-                  <GoogleHealthBrandIcon size={18} />
-                  <FitbitBrandIcon size={18} />
-                </span>
-                <span>Google Health <small>Fitbit &amp; Android</small></span>
-              </div>
-              <div>
-                <span className={styles.iconPair}>
-                  <AppleHealthIcon size={18} />
-                  <GarminBrandIcon size={18} />
-                </span>
-                <span>Apple Health / Garmin <small>Companion &amp; Sync</small></span>
-              </div>
-              <div>
-                <HevyBrandIcon size={20} />
-                <span>Hevy <small>Strength &amp; Muscle Map</small></span>
+            <div className={styles.mapSourcesBox} aria-hidden="true">
+              <span className={styles.mapGroupLabel}>Your Health &amp; Workouts</span>
+              <div className={styles.mapSources}>
+                <div>
+                  <span className={styles.iconPair}>
+                    <GoogleHealthBrandIcon size={18} />
+                    <FitbitBrandIcon size={18} />
+                  </span>
+                  <span>Google Health <small>Fitbit &amp; Android</small></span>
+                </div>
+                <div>
+                  <span className={styles.iconPair}>
+                    <AppleHealthIcon size={18} />
+                    <GarminBrandIcon size={18} />
+                  </span>
+                  <span>Apple Health / Garmin <small>Companion &amp; Sync</small></span>
+                </div>
+                <div>
+                  <HevyBrandIcon size={20} />
+                  <span>Hevy <small>Strength &amp; Muscle Map</small></span>
+                </div>
               </div>
             </div>
 
-            <span className={styles.mapArrow} aria-hidden="true">
-              <ArrowRight size={18} />
-              <small className={styles.mapFlowLabel}>Syncs into</small>
-            </span>
+            <div className={styles.mapArrow} aria-hidden="true">
+              <span className={styles.mapArrowPill}>
+                <ArrowRight size={15} />
+                <span className={styles.mapFlowLabel}>Syncs into</span>
+              </span>
+            </div>
 
             <div className={styles.mapDestinations} aria-hidden="true">
               <div className={styles.mapConnectorBox}>
