@@ -226,6 +226,7 @@ export function SettingsView({
   const [primaryWorkoutSource, setPrimaryWorkoutSource] = useState(settings.primaryWorkoutSource ?? "auto");
   const [autoSyncEnabled, setAutoSyncEnabled] = useState(settings.autoSyncEnabled !== false);
   const [stepDayMode, setStepDayMode] = useState<"calendar" | "sleep">(settings.stepDayMode === "sleep" ? "sleep" : "calendar");
+  const [mealPhotosEnabled, setMealPhotosEnabled] = useState(Boolean(settings.mealPhotosEnabled));
   const [goalTab, setGoalTab] = useState<"macros" | "sleep" | "steps" | "tdee" | "profile">(openStepGoal ? "steps" : "macros");
   const [appTab, setAppTab] = useState<"wearables" | "google" | "hevy" | "mfp" | "garmin">("google");
   const [accountTab, setAccountTab] = useState<"passkeys" | "password">(openPasskeys ? "passkeys" : "passkeys");
@@ -260,6 +261,7 @@ export function SettingsView({
     setPrimaryWorkoutSource(settings.primaryWorkoutSource ?? "auto");
     setAutoSyncEnabled(settings.autoSyncEnabled !== false);
     setStepDayMode(settings.stepDayMode === "sleep" ? "sleep" : "calendar");
+    setMealPhotosEnabled(Boolean(settings.mealPhotosEnabled));
     setTargetCalories(String(settings.targetToday));
     setSleepGoalHours(String((settings.sleepGoalMinutes ?? 480) / 60));
   }, [
@@ -273,6 +275,7 @@ export function SettingsView({
     settings.primaryWorkoutSource,
     settings.autoSyncEnabled,
     settings.stepDayMode,
+    settings.mealPhotosEnabled,
     settings.targetToday,
   ]);
 
@@ -1596,6 +1599,46 @@ export function SettingsView({
               </div>
             </details>
           )}
+          <div style={{ display: "grid", gap: ".35rem", padding: ".6rem .7rem", borderRadius: ".65rem", border: "1px solid var(--border)", background: "var(--surface-2, rgba(0,0,0,.03))" }}>
+            {selectedLlm === "chatgpt" ? (
+              <>
+                <label className="check-row" style={{ margin: 0, fontWeight: 600 }}>
+                  <input
+                    type="checkbox"
+                    checked={mealPhotosEnabled}
+                    disabled={busy}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setMealPhotosEnabled(next);
+                      void onNutritionAction(
+                        { action: "preferences", data: { mealPhotosEnabled: next } },
+                        next ? "Meal plate photos enabled for ChatGPT." : "Meal plate photos turned off.",
+                      );
+                    }}
+                  />
+                  <span>Save meal plate photos from ChatGPT</span>
+                </label>
+                <p className="search-hint" style={{ margin: 0 }}>
+                  ChatGPT asks before saving actual plated food photos (skips nutrition labels &amp; screenshots). Shrunk to ~40 KB WebP for your Nutrition Gallery.
+                </p>
+              </>
+            ) : (
+              <div style={{ display: "grid", gap: ".3rem" }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: ".4rem", flexWrap: "wrap" }}>
+                  <span style={{ fontSize: ".8rem", fontWeight: 600 }}>Save meal plate photos</span>
+                  <span className="pill" style={{ fontSize: ".7rem" }}>
+                    Feature not available on {selectedLlm === "claude" ? "Claude" : selectedLlm === "gemini" ? "Gemini" : "Meta Muse"} yet (ChatGPT only)
+                  </span>
+                </div>
+                <div aria-hidden="true" style={{ opacity: 0.42, filter: "blur(0.85px)", pointerEvents: "none", userSelect: "none" }}>
+                  <label className="check-row" style={{ margin: 0 }}>
+                    <input type="checkbox" checked={false} readOnly tabIndex={-1} />
+                    <span>Save meal plate photos automatically to Nutrition Gallery</span>
+                  </label>
+                </div>
+              </div>
+            )}
+          </div>
           <details style={{ minWidth: 0 }}>
             <summary>Meal-logging instructions (optional)</summary>
             <ul className="settings-compact-bullets" style={{ marginTop: ".45rem" }}>

@@ -1,4 +1,5 @@
 import { metricPreference, type SourcePreference, type SourceSettings } from "./data-source-settings";
+import { MealPhotoError, validateMealPhotoDataUrl } from "./meal-photos";
 import { saveSleepSession } from "./sleep-session-data";
 import { adjustDaySteps, loadPostMidnightStepShifts } from "./step-window";
 import { createHash, randomUUID } from "node:crypto";
@@ -123,6 +124,7 @@ export interface MealRecord {
   cookingMethod: string;
   ingredients: string;
   notes: string;
+  photoData?: string | null;
   items: MealItemRecord[];
   totals: NutrientSummary;
   qualityScore: MealQualityScore;
@@ -300,6 +302,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
     const sourceSettings = pref?.sourceSettings ?? {};
     const autoSyncEnabled = pref?.autoSyncEnabled ?? true;
     const stepDayMode: StepDayMode = pref?.stepDayMode === "sleep" ? "sleep" : "calendar";
+    const mealPhotosEnabled = Boolean(pref?.mealPhotosEnabled);
     const needsOnboarding = !onboardingCompletedAt && !hasGoogleConnected && !hasOpenWearablesConnected && targets.length === 0;
     return {
       timezone: pref?.timezone ?? DEFAULT_TIMEZONE,
@@ -315,6 +318,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
       sourceSettings,
       autoSyncEnabled,
       stepDayMode,
+      mealPhotosEnabled,
       sleepGoals: sleepGoals.map(g => ({ effectiveFrom: g.effectiveFrom, goalMinutes: g.goalMinutes })),
       sleepGoalMinutes: sleepGoals.find(g => g.effectiveFrom <= localDay(new Date(), pref?.timezone ?? DEFAULT_TIMEZONE))?.goalMinutes ?? 480,
       targets: targets.map((t) => ({ id: t.id, effectiveFrom: t.effectiveFrom, calories: t.calories, proteinG: t.proteinG, carbsG: t.carbsG, fatG: t.fatG, fibreG: t.fibreG })),
@@ -421,6 +425,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
         cookingMethod: m.cookingMethod,
         ingredients: m.ingredients,
         notes: m.notes,
+        photoData: m.photoData ?? null,
         items,
         totals,
       };
@@ -1090,6 +1095,60 @@ export function nutritionData(db: AuthDatabase, userId: string) {
     return { deleted, day: await daily(deleted.localDay) };
   }
 
+  async function saveMealPhoto(id: string, photoData: string | null) {
+    const [existing] = await db
+      .select({ id: meal.id })
+      .from(meal)
+      .where(and(eq(meal.userId, userId), eq(meal.id, id)))
+      .limit(1);
+    if (!existing) throw new NutritionError("Meal not found.", 404);
+
+    let normalized: string | null = null;
+    if (photoData != null) {
+      try {
+        normalized = validateMealPhotoDataUrl(photoData);
+      } catch (err) {
+        throw new NutritionError(
+          err instanceof MealPhotoError ? err.message : "Invalid meal photo.",
+          err instanceof MealPhotoError ? err.status : 400,
+        );
+      }
+    }
+    await db
+      .update(meal)
+      .set({ photoData: normalized, updatedAt: new Date() })
+      .where(and(eq(meal.userId, userId), eq(meal.id, id)));
+    return { id, photoData: normalized };
+  }
+
+  async function mealGallery(limit = 60) {
+    const clampedLimit = Math.max(1, Math.min(100, Math.round(limit)));
+    const prefs = await getPrefs();
+    const rows = await db
+      .select()
+      .from(meal)
+      .where(and(eq(meal.userId, userId), isNotNull(meal.photoData)))
+      .orderBy(desc(meal.consumedAt))
+      .limit(clampedLimit);
+    if (!rows.length) return [];
+    const itemRows = await db
+      .select()
+      .from(mealItem)
+      .where(and(eq(mealItem.userId, userId), inArray(mealItem.mealId, rows.map((r) => r.id))))
+      .orderBy(asc(mealItem.sortOrder));
+    const assembled = await assembleMeals(rows, itemRows, prefs.timezone);
+    return assembled.map((m) => ({
+      id: m.id,
+      localDay: m.localDay,
+      localTime: m.localTime,
+      name: m.name,
+      category: m.category,
+      calories: m.totals.calories,
+      proteinG: m.totals.proteinG,
+      photoData: m.photoData ?? "",
+    }));
+  }
+
   async function settings() {
     const prefs = await getPrefs();
     const today = localDay(new Date(), prefs.timezone);
@@ -1109,6 +1168,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
       sourceSettings: prefs.sourceSettings,
       autoSyncEnabled: prefs.autoSyncEnabled,
       stepDayMode: prefs.stepDayMode,
+      mealPhotosEnabled: prefs.mealPhotosEnabled,
       targetToday: resolveTargetForDay(prefs.targets, today),
       macroTargets: resolveMacroTargets(prefs.targets, today),
       targets: prefs.targets,
@@ -1158,6 +1218,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
     const sourceSettings = input.sourceSettings ?? existing.sourceSettings;
     const autoSyncEnabled = input.autoSyncEnabled ?? existing.autoSyncEnabled;
     const stepDayMode = input.stepDayMode ?? existing.stepDayMode;
+    const mealPhotosEnabled = input.mealPhotosEnabled ?? existing.mealPhotosEnabled;
     const onboardingCompletedAt =
       input.onboardingCompleted === true
         ? new Date()
@@ -1181,6 +1242,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
       sourceSettings,
       autoSyncEnabled,
       stepDayMode,
+      mealPhotosEnabled,
     }).onConflictDoUpdate({
       target: nutritionPreference.userId,
       set: {
@@ -1196,6 +1258,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
         ...(input.sourceSettings !== undefined ? { sourceSettings } : {}),
         autoSyncEnabled,
         stepDayMode,
+        mealPhotosEnabled,
       },
     });
     if (
@@ -1446,6 +1509,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
           preferredEnergySource: resolvedTracking.preferredEnergySource,
           bulkMode: Boolean(rawPref.bulkMode),
           stepDayMode: rawPref.stepDayMode === "sleep" ? "sleep" : "calendar",
+          mealPhotosEnabled: Boolean(rawPref.mealPhotosEnabled),
         }
       : {
           timezone: DEFAULT_TIMEZONE,
@@ -1455,6 +1519,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
           sleepRolloverEnabled: true,
           bulkMode: false,
           stepDayMode: "calendar" as StepDayMode,
+          mealPhotosEnabled: false,
         };
     return {
       preferences: normalizedPreferences,
@@ -1810,6 +1875,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
       sourceSettings: prefs.sourceSettings,
       autoSyncEnabled: prefs.autoSyncEnabled,
       stepDayMode: prefs.stepDayMode,
+      mealPhotosEnabled: prefs.mealPhotosEnabled,
       targetToday: resolveTargetForDay(prefs.targets, calendarToday),
       macroTargets: resolveMacroTargets(prefs.targets, calendarToday),
       targets: prefs.targets,
@@ -1908,6 +1974,8 @@ export function nutritionData(db: AuthDatabase, userId: string) {
     update,
     duplicate,
     remove,
+    saveMealPhoto,
+    mealGallery,
     settings,
     setTarget,
     setNutritionTargets,

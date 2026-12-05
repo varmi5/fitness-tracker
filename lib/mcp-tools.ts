@@ -4,7 +4,8 @@ import { z } from "zod";
 import type { AuthDatabase } from "./auth";
 import { auditTool } from "./mcp-auth";
 import { readScope, writeScope, settingsScope } from "./mcp-config";
-import { NutritionError, nutritionData } from "./nutrition-data";
+import { NutritionError, nutritionData, type DailyNutritionView, type MealRecord } from "./nutrition-data";
+import { fetchAndCompressOpenAiMealPhoto, MealPhotoError } from "./meal-photos";
 import { macroPlanInput, macroTargetInput, rebalanceMacros, macroEnergy } from "./macro-targets";
 import {
   cancelScheduledNotification,
@@ -52,6 +53,7 @@ export function fitnessMcp(userId: string, permissions: string[], db: AuthDataba
     "For sleep schedules, recovery, vitals or workouts, call get_health_history for the requested local dates. Sleep sessions include naps and stages; request includeStageIntervals=true for detailed timings for at most 31 days. Exclude ongoing, unprocessed or overlapping sessions from completed totals; missing data is unknown, not inactivity.",
     "Use returned timezone, sources, processing state and syncedAt. Historical sleep goals are preferences, not measured biological need. Food, wearable and calculated values are estimates, not diagnoses; never invent a Bevel score or muscle-repair percentage. Use get_streaks, log_alcohol_checkin, log_body_measurement, and get_training_load when asked about streaks, body stats, or muscle training recency.",
     "Health reads remain accessible with fitness:read regardless of Home visibility or manual nutrition mode. Screen features do not imply MCP access to private physique photos, profile edits or detailed Hevy sets. Phone reminders are opt-in FitnessTrackr PWA notifications, not ChatGPT app notifications. Ordinary backend updates do not require new consent on every call.",
+    "When log_meal returns mealPhotosEnabled=true on ChatGPT and the user shared a photo of an actual plated meal (never nutrition labels, barcodes, or calorie screenshots), ask if they want to save the plate photo to their Nutrition Gallery and call attach_meal_photo when confirmed.",
   ].join(" ") });
   const data = nutritionData(db, userId);
   const foods = savedFoodLibrary(db, userId);
@@ -66,7 +68,7 @@ export function fitnessMcp(userId: string, permissions: string[], db: AuthDataba
     description: string,
     inputSchema: T,
     run: (input: z.output<T>) => Promise<unknown>,
-    options: { write?: boolean; permission?: string; destructive?: boolean; summarize?: (input: z.output<T>) => string } = {},
+    options: { write?: boolean; permission?: string; destructive?: boolean; extraMeta?: Record<string, unknown>; summarize?: (input: z.output<T>) => string } = {},
   ) {
     const required = options.permission ?? (options.write ? writeScope : readScope);
     // Write responses include diary totals, so writes require both fitness:read and fitness:write.
@@ -85,6 +87,7 @@ export function fitnessMcp(userId: string, permissions: string[], db: AuthDataba
         },
         _meta: {
           securitySchemes: [{ type: "oauth2", scopes: options.write ? [readScope, required] : [readScope] }],
+          ...(options.extraMeta ?? {}),
         },
       },
       (async (raw: unknown) => {
@@ -161,19 +164,75 @@ export function fitnessMcp(userId: string, permissions: string[], db: AuthDataba
     };
   };
 
+  const stripMealPhotoForMcp = ({ photoData, ...rest }: MealRecord) => ({
+    ...rest,
+    hasPhoto: Boolean(photoData),
+  });
+  const stripDayPhotosForMcp = (dayView: DailyNutritionView) => ({
+    ...dayView,
+    meals: dayView.meals.map(stripMealPhotoForMcp),
+  });
+
   register(
     "log_meal",
     "Save a meal with one or more food items and return the saved meal ID, items, meal totals, and updated daily totals/allowance. When day, time, and consumedAt are omitted, this logs at the exact current local date and time; pass explicit day/time/consumedAt whenever the user specifies a different time (e.g. yesterday or before sleep). Name drinks specifically (e.g. red wine or alcohol-free lager). A result with alcoholLogged=true counts the diary entry toward the alcohol check-in for its local date. Reuse the same idempotencyKey on retries.",
     logMealInput,
-    (input) => data.log(input),
+    async (input) => {
+      const [res, prefs] = await Promise.all([data.log(input), data.settings()]);
+      return {
+        ...res,
+        meal: stripMealPhotoForMcp(res.meal),
+        day: stripDayPhotosForMcp(res.day),
+        mealPhotosEnabled: prefs.mealPhotosEnabled,
+      };
+    },
     { write: true, summarize: (input) => `${input.category}: ${input.name}` },
+  );
+
+  register(
+    "attach_meal_photo",
+    "Attach a compressed plate photo to an existing logged meal when mealPhotosEnabled is true in ChatGPT settings. Only call for real food/plate photos (never nutrition labels, barcodes, or app screenshots) after asking or being asked by the user.",
+    z.object({
+      mealId: z.uuid(),
+      photo: z.union([
+        z.object({
+          download_url: z.string().url(),
+          file_id: z.string().optional(),
+          mime_type: z.string().optional(),
+          file_name: z.string().optional(),
+        }),
+        z.string().min(1),
+      ]),
+    }),
+    async (input) => {
+      const prefs = await data.settings();
+      if (!prefs.mealPhotosEnabled) {
+        throw new NutritionError("Meal plate photos are disabled in Settings → AI Assistants → ChatGPT.", 403);
+      }
+      let photoData: string;
+      if (typeof input.photo === "string") {
+        photoData = input.photo;
+      } else {
+        try {
+          photoData = await fetchAndCompressOpenAiMealPhoto(input.photo.download_url);
+        } catch (err) {
+          throw new NutritionError(
+            err instanceof MealPhotoError ? err.message : "Could not process meal photo.",
+            err instanceof MealPhotoError ? err.status : 400,
+          );
+        }
+      }
+      const saved = await data.saveMealPhoto(input.mealId, photoData);
+      return { mealId: saved.id, saved: true, byteLength: saved.photoData?.length ?? 0 };
+    },
+    { write: true, extraMeta: { "openai/fileParams": ["photo"] }, summarize: ({ mealId }) => mealId },
   );
 
   register(
     "get_daily_log",
     "Retrieve all meals, items, nutritional totals (including fibre), Nutrition Quality Score, target, remaining allowance, sleep/recovery/workouts (when Fitbit tracking mode is active), and energy balance for a local calendar date (YYYY-MM-DD).",
     z.object({ day: z.iso.date() }),
-    ({ day }) => data.daily(day),
+    async ({ day }) => stripDayPhotosForMcp(await data.daily(day)),
     { summarize: ({ day }) => day },
   );
 
@@ -209,7 +268,14 @@ export function fitnessMcp(userId: string, permissions: string[], db: AuthDataba
     "update_meal",
     "Update an existing meal by ID, move its date/time, replace items, or append additional food items via appendItems without creating duplicate meals. Name alcoholic drinks specifically and retain alcohol-free qualifiers on edits. The alcohol check-in follows the saved diary items. Pass idempotencyKey on retries.",
     updateMealInput,
-    (input) => data.update(input),
+    async (input) => {
+      const res = await data.update(input);
+      return {
+        ...res,
+        meal: stripMealPhotoForMcp(res.meal),
+        day: stripDayPhotosForMcp(res.day),
+      };
+    },
     { write: true, destructive: true, summarize: (input) => input.id },
   );
 

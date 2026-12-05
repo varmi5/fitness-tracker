@@ -480,6 +480,7 @@ export const preferencesInput = z.object({
   sourceSettings: sourceSettingsInput.optional(),
   autoSyncEnabled: z.boolean().optional(),
   stepDayMode: z.enum(STEP_DAY_MODES).optional(),
+  mealPhotosEnabled: z.boolean().optional(),
 });
 
 export function isCalorieGoalMet(

@@ -31,6 +31,7 @@ const mutation = z.discriminatedUnion("action", [
   z.object({ action: z.literal("update"), data: z.unknown() }),
   z.object({ action: z.literal("duplicate"), id: z.uuid(), targetDay: z.iso.date().optional() }),
   z.object({ action: z.literal("delete"), id: z.uuid() }),
+  z.object({ action: z.literal("save-meal-photo"), id: z.uuid(), photoData: z.string().max(260_000).nullable() }),
   z.object({ action: z.literal("complete"), data: z.object({ day: z.iso.date(), completed: z.boolean().optional() }) }),
   z.object({ action: z.literal("target"), data: targetInput }),
   z.object({ action: z.literal("macro-targets"), data: macroTargetInput }),
@@ -67,6 +68,9 @@ export async function GET(request: Request) {
   try {
     if (query.get("sync") === "1") {
       return json({ token: await data.syncToken() });
+    }
+    if (query.get("gallery") === "1") {
+      return json({ photos: await data.mealGallery(60) });
     }
     if (query.get("export") === "json") {
       return json({
@@ -137,6 +141,8 @@ export async function POST(request: Request) {
       }
       case "delete":
         return json(await data.remove(input.id, true));
+      case "save-meal-photo":
+        return json(await data.saveMealPhoto(input.id, input.photoData));
       case "complete":
         return json(await data.daily(input.data.day));
       case "macro-targets":

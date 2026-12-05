@@ -30,6 +30,7 @@ import {
 } from "../lib/google-health";
 import { GET as getOpenAiChallenge } from "../app/.well-known/openai-apps-challenge/route";
 import { allowedMcpCallback } from "../lib/mcp-config";
+import { compressMealPhotoBuffer, isAllowedOpenAiFileUrl } from "../lib/meal-photos";
 import { fitnessMcp } from "../lib/mcp-tools";
 import { nutritionData } from "../lib/nutrition-data";
 import { strainData } from "../lib/strain-data";
@@ -218,7 +219,8 @@ test("MCP server enforces read vs write scopes and executes meal + energy tools 
 
   const rwListed = (await rwClient.listTools()).tools;
   const rwTools = rwListed.map((t) => t.name);
-  assert.equal(rwTools.length, 28);
+  assert.equal(rwTools.length, 29);
+  assert.ok(rwTools.includes("attach_meal_photo"));
   assert.equal(rwTools.includes("set_nutrition_targets"), false);
   assert.equal(rwTools.includes("set_logging_reminders"), false);
   assert.equal(rwListed.find((t) => t.name === "update_meal")?.annotations?.destructiveHint, true);
@@ -1437,6 +1439,75 @@ test("MCP streak, body measurement and training load tools enforce scopes and us
 
   const m1Cancel = JSON.parse(((await rwClient.callTool({ name: "cancel_scheduled_notification", arguments: { id: schedJson.id } })).content as { text: string }[])[0].text) as { deleted: boolean };
   assert.equal(m1Cancel.deleted, true);
+
+  await Promise.all([rwClient.close(), rwServer.close()]);
+});
+
+test("attach_meal_photo enforces opt-in toggle, SSRF rules, sharp compression, and per-user gallery isolation", async () => {
+  assert.equal(isAllowedOpenAiFileUrl("https://files.oaiusercontent.com/file-abc/plate.jpg"), true);
+  assert.equal(isAllowedOpenAiFileUrl("http://files.oaiusercontent.com/plate.jpg"), false);
+  assert.equal(isAllowedOpenAiFileUrl("https://localhost:3000/plate.jpg"), false);
+  assert.equal(isAllowedOpenAiFileUrl("https://127.0.0.1/plate.jpg"), false);
+  assert.equal(isAllowedOpenAiFileUrl("https://oaiusercontent.com.evil.com/plate.jpg"), false);
+  assert.equal(isAllowedOpenAiFileUrl("https://user@files.oaiusercontent.com/plate.jpg"), false);
+
+  const sharpMod = await import("sharp");
+  const samplePng = await sharpMod.default({
+    create: { width: 640, height: 640, channels: 3, background: { r: 210, g: 120, b: 60 } },
+  }).png().toBuffer();
+  const compressedDataUrl = await compressMealPhotoBuffer(samplePng, "image/png");
+  assert.ok(compressedDataUrl.startsWith("data:image/webp;base64,"));
+  assert.ok(compressedDataUrl.length < 20_000);
+
+  const m1Data = nutritionData(db, "M1");
+  const m2Data = nutritionData(db, "M2");
+  await m1Data.setPreferences({ mealPhotosEnabled: false });
+
+  const logged = await m1Data.log({
+    day: "2026-11-18",
+    time: "13:00",
+    name: "Grilled chicken bowl",
+    category: "lunch",
+    items: [{ name: "Chicken breast", amount: 180, unit: "g", calories: 290, proteinG: 54, estimationMethod: "weighed" }],
+  });
+
+  const rwServer = fitnessMcp("M1", ["fitness:read", "fitness:write"], db);
+  const [rwClientT, rwServerT] = InMemoryTransport.createLinkedPair();
+  const rwClient = new Client({ name: "test-photo", version: "1.0.0" });
+  await Promise.all([rwServer.connect(rwServerT), rwClient.connect(rwClientT)]);
+
+  const toolList = await rwClient.listTools();
+  const attachMeta = toolList.tools.find((t) => t.name === "attach_meal_photo")?._meta as Record<string, unknown> | undefined;
+  assert.deepEqual(attachMeta?.["openai/fileParams"], ["photo"]);
+
+  const blockedAttach = await rwClient.callTool({
+    name: "attach_meal_photo",
+    arguments: { mealId: logged.meal.id, photo: compressedDataUrl },
+  });
+  assert.equal(blockedAttach.isError, true);
+
+  await m1Data.setPreferences({ mealPhotosEnabled: true });
+  const okAttach = await rwClient.callTool({
+    name: "attach_meal_photo",
+    arguments: { mealId: logged.meal.id, photo: compressedDataUrl },
+  });
+  assert.equal(okAttach.isError ?? false, false);
+  const attachJson = JSON.parse((okAttach.content as { text: string }[])[0].text) as { saved: boolean; byteLength: number };
+  assert.equal(attachJson.saved, true);
+  assert.ok(attachJson.byteLength > 20);
+
+  const dailyRes = await rwClient.callTool({ name: "get_daily_log", arguments: { day: "2026-11-18" } });
+  const dailyJson = JSON.parse((dailyRes.content as { text: string }[])[0].text) as { meals: { id: string; hasPhoto?: boolean; photoData?: string }[] };
+  const targetMeal = dailyJson.meals.find((m) => m.id === logged.meal.id);
+  assert.equal(targetMeal?.hasPhoto, true);
+  assert.equal(targetMeal?.photoData, undefined);
+
+  const m1Gallery = await m1Data.mealGallery(20);
+  assert.ok(m1Gallery.some((p) => p.id === logged.meal.id && p.photoData.startsWith("data:image/webp;base64,")));
+  const m2Gallery = await m2Data.mealGallery(20);
+  assert.equal(m2Gallery.some((p) => p.id === logged.meal.id), false);
+
+  await assert.rejects(() => m2Data.saveMealPhoto(logged.meal.id, compressedDataUrl), /not found/i);
 
   await Promise.all([rwClient.close(), rwServer.close()]);
 });

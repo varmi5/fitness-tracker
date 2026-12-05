@@ -1621,6 +1621,12 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
             onDeleteMeal={(id, name) =>
               void runNutritionAction({ action: "delete", id }, `Deleted "${name}".`)
             }
+            onSaveMealPhoto={async (id, photoData) =>
+              await runNutritionAction(
+                { action: "save-meal-photo", id, photoData },
+                photoData ? "Meal photo saved." : "Meal photo removed.",
+              )
+            }
           />
         )}
 

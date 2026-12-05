@@ -5,7 +5,7 @@ import { diaryMealContainsAlcohol } from "../lib/alcohol-diary";
 
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, Plus, Trash2, TrendingUp } from "lucide-react";
+import { ArrowLeft, CalendarDays, Camera, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, Images, Plus, Trash2, TrendingUp, X } from "lucide-react";
 import { CalorieSlider, EnergyBalanceScale } from "../components/bevel-widgets";
 import {
   MealCategoryIcon,
@@ -48,6 +48,45 @@ interface NutritionViewProps {
   onDuplicateMeal: (id: string, targetDay?: string) => void;
   onMoveMeal: (id: string, targetDay: string) => void;
   onDeleteMeal: (id: string, name: string) => void;
+  onSaveMealPhoto: (id: string, photoData: string | null) => Promise<boolean>;
+}
+
+interface GalleryPhotoItem {
+  id: string;
+  localDay: string;
+  localTime: string;
+  name: string;
+  category: MealRecord["category"];
+  calories: number | null;
+  proteinG: number | null;
+  photoData: string;
+}
+
+async function compressImageFileToDataUrl(file: File): Promise<string> {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("Could not load photo."));
+      el.src = objectUrl;
+    });
+    const maxDim = 480;
+    const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+    const w = Math.max(1, Math.round((img.width || maxDim) * scale));
+    const h = Math.max(1, Math.round((img.height || maxDim) * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas unavailable.");
+    ctx.drawImage(img, 0, 0, w, h);
+    const webp = canvas.toDataURL("image/webp", 0.72);
+    if (webp.startsWith("data:image/webp")) return webp;
+    return canvas.toDataURL("image/jpeg", 0.78);
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
 }
 
 function summarizeWindow(history: NutritionHistory, fromDay: string) {
@@ -100,13 +139,46 @@ export function NutritionView({
   onDuplicateMeal,
   onMoveMeal,
   onDeleteMeal,
+  onSaveMealPhoto,
 }: NutritionViewProps) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [movingId, setMovingId] = useState<string | null>(null);
   const [moveTargetDay, setMoveTargetDay] = useState(selectedDay);
-  const [subView, setSubView] = useState<"diary" | "trends">("diary");
+  const [subView, setSubView] = useState<"diary" | "gallery" | "trends">("diary");
+  const [galleryPhotos, setGalleryPhotos] = useState<GalleryPhotoItem[]>([]);
+  const [galleryLoading, setGalleryLoading] = useState(false);
+  const [photoBusyId, setPhotoBusyId] = useState<string | null>(null);
   const [balanceWindow, setBalanceWindow] = useState<"7d" | "30d">("7d");
   const [burnMode, setBurnMode] = useState<"watch" | "custom">("watch");
+
+  useEffect(() => {
+    if (subView !== "gallery") return;
+    let cancelled = false;
+    setGalleryLoading(true);
+    fetch("/api/nutrition?gallery=1")
+      .then((res) => (res.ok ? res.json() : { photos: [] }))
+      .then((data) => {
+        if (!cancelled) setGalleryPhotos(Array.isArray(data?.photos) ? data.photos : []);
+      })
+      .catch(() => {
+        if (!cancelled) setGalleryPhotos([]);
+      })
+      .finally(() => {
+        if (!cancelled) setGalleryLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [subView, dayView]);
+
+  async function handleMealPhotoChange(mealId: string, file: File | undefined) {
+    if (!file) return;
+    setPhotoBusyId(mealId);
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file);
+      await onSaveMealPhoto(mealId, dataUrl);
+    } finally {
+      setPhotoBusyId(null);
+    }
+  }
 
   useEffect(() => {
     try {
@@ -318,7 +390,14 @@ export function NutritionView({
                       <span>Fib {fmtGram(meal.totals.fibreG)}</span>
                     </div>
                   </div>
-                  <div style={{ display: "inline-flex", alignItems: "center", gap: ".35rem", flexShrink: 0 }}>
+                  <div style={{ display: "inline-flex", alignItems: "center", gap: ".45rem", flexShrink: 0 }}>
+                    {meal.photoData && (
+                      <img
+                        src={meal.photoData}
+                        alt=""
+                        style={{ width: "38px", height: "38px", borderRadius: ".45rem", objectFit: "cover", border: "1px solid var(--border)" }}
+                      />
+                    )}
                     <div className="meal-kcal">
                       <strong className="num">{fmtKcal(meal.totals.calories)} kcal</strong>
                       {meal.totals.calMin != null && meal.totals.calMax != null && (
@@ -376,8 +455,42 @@ export function NutritionView({
                         {meal.notes && <div>Notes: {meal.notes}</div>}
                       </div>
                     )}
+                    {meal.photoData && (
+                      <div style={{ margin: ".45rem 0", display: "grid", gap: ".35rem" }}>
+                        <img
+                          src={meal.photoData}
+                          alt={meal.name}
+                          style={{ width: "100%", maxHeight: "220px", borderRadius: ".6rem", objectFit: "cover", border: "1px solid var(--border)" }}
+                        />
+                      </div>
+                    )}
                     <div className="button-row" style={{ marginTop: ".5rem" }}>
                       <button type="button" className="secondary compact" onClick={() => onEditMeal(meal)}>Edit</button>
+                      <label className="secondary compact" style={{ display: "inline-flex", alignItems: "center", gap: ".3rem", cursor: photoBusyId === meal.id || busy ? "wait" : "pointer", margin: 0 }}>
+                        <Camera size={14} /> {photoBusyId === meal.id ? "Saving…" : meal.photoData ? "Change photo" : "Add photo"}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          disabled={busy || photoBusyId === meal.id}
+                          style={{ display: "none" }}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = "";
+                            void handleMealPhotoChange(meal.id, f);
+                          }}
+                        />
+                      </label>
+                      {meal.photoData && (
+                        <button
+                          type="button"
+                          className="secondary compact"
+                          disabled={busy || photoBusyId === meal.id}
+                          onClick={() => void onSaveMealPhoto(meal.id, null)}
+                          aria-label={`Remove photo from ${meal.name}`}
+                        >
+                          <X size={14} /> Photo
+                        </button>
+                      )}
                       <button type="button" className="secondary compact" disabled={busy} onClick={() => onDuplicateMeal(meal.id, selectedDay)}>
                         <Copy size={14} /> Duplicate
                       </button>
@@ -421,6 +534,70 @@ export function NutritionView({
       <p className="metric-provenance">Food scores are rough heuristics · missing nutrients stay blank.</p>
     </>
   );
+
+  // Dedicated Food Gallery View
+  if (subView === "gallery") {
+    return (
+      <>
+        <div className="page-header" style={{ marginBottom: ".2rem" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: ".6rem", width: "100%", justifyContent: "space-between" }}>
+            <button
+              type="button"
+              className="secondary compact"
+              onClick={() => setSubView("diary")}
+              style={{ minHeight: "36px" }}
+            >
+              <ArrowLeft size={16} /> Back
+            </button>
+            <h1 style={{ fontSize: "1.2rem", margin: 0, letterSpacing: "-0.02em", flex: 1, textAlign: "center" }}>
+              Food Gallery
+            </h1>
+            <div style={{ minWidth: "56px" }} />
+          </div>
+        </div>
+
+        {galleryLoading ? (
+          <p className="card" role="status">Loading plate photos…</p>
+        ) : galleryPhotos.length === 0 ? (
+          <div className="card">
+            <p className="empty" style={{ padding: "1.25rem 0" }}>
+              No plated meal photos saved yet. Add a photo on any meal card, or enable ChatGPT plate photos in Settings → AI Assistants.
+            </p>
+          </div>
+        ) : (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: ".65rem" }}>
+            {galleryPhotos.map((item) => (
+              <button
+                type="button"
+                key={item.id}
+                className="card"
+                style={{ padding: 0, overflow: "hidden", textAlign: "left", display: "grid", cursor: "pointer" }}
+                onClick={() => {
+                  onSelectDay(item.localDay);
+                  setSubView("diary");
+                }}
+              >
+                <img
+                  src={item.photoData}
+                  alt={item.name}
+                  style={{ width: "100%", aspectRatio: "4 / 3", objectFit: "cover", display: "block" }}
+                />
+                <div style={{ padding: ".5rem .6rem", display: "grid", gap: ".2rem" }}>
+                  <strong style={{ fontSize: ".85rem", lineHeight: 1.25 }}>{item.name}</strong>
+                  <div className="num" style={{ fontSize: ".74rem", color: "var(--muted)" }}>
+                    {item.localDay} · {item.localTime}
+                  </div>
+                  <div className="num" style={{ fontSize: ".76rem", fontWeight: 600 }}>
+                    {fmtKcal(item.calories)} kcal · P {fmtGram(item.proteinG)}
+                  </div>
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
+      </>
+    );
+  }
 
   // Dedicated Full-Page Energy Balance & Trends Drill-Down (7d / 30d toggle + Intake vs Output graphs)
   if (subView === "trends") {
@@ -521,6 +698,13 @@ export function NutritionView({
           </div>
         </div>
         <div className="header-actions">
+          <button
+            type="button"
+            className="secondary compact"
+            onClick={() => setSubView("gallery")}
+          >
+            <Images size={15} /> Gallery
+          </button>
           <button
             type="button"
             className="secondary compact"

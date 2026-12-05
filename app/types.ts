@@ -28,6 +28,7 @@ export type NutritionSettings = Awaited<ReturnType<ReturnType<typeof nutritionDa
   primaryWorkoutSource?: string;
   autoSyncEnabled?: boolean;
   stepDayMode?: StepDayMode;
+  mealPhotosEnabled?: boolean;
 };
 export type NutritionHistory = Awaited<ReturnType<ReturnType<typeof nutritionData>["history"]>>;
 export type HistoryDay = NutritionHistory["days"][number];

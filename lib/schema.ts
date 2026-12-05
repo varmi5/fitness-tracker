@@ -98,6 +98,7 @@ export const nutritionPreference = pgTable("nutrition_preference", {
   primaryWorkoutSource: text("primary_workout_source").notNull().default("auto"),
   autoSyncEnabled: boolean("auto_sync_enabled").notNull().default(true),
   stepDayMode: text("step_day_mode").notNull().default("calendar"),
+  mealPhotosEnabled: boolean("meal_photos_enabled").notNull().default(false),
 });
 
 export const calorieTarget = pgTable("calorie_target", {
@@ -165,6 +166,7 @@ export const meal = pgTable("meal", {
   googleDatapointName: text("google_datapoint_name"),
   origin: text().notNull().default("local"),
   sourceRecordName: text("source_record_name"),
+  photoData: text("photo_data"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
