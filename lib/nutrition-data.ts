@@ -280,11 +280,10 @@ export function nutritionData(db: AuthDatabase, userId: string) {
       db.select({ provider: healthIntegration.provider, status: healthIntegration.status })
         .from(healthIntegration).where(eq(healthIntegration.userId, userId)),
       db.select().from(sleepGoal).where(eq(sleepGoal.userId, userId)).orderBy(desc(sleepGoal.effectiveFrom)),
-      db.select({ totalKcal: dailyEnergy.totalKcal })
+      db.select({ effectiveFrom: dailyEnergy.day, totalKcal: dailyEnergy.totalKcal })
         .from(dailyEnergy)
         .where(and(eq(dailyEnergy.userId, userId), eq(dailyEnergy.source, "manual"), isNotNull(dailyEnergy.totalKcal)))
-        .orderBy(desc(dailyEnergy.day))
-        .limit(1),
+        .orderBy(desc(dailyEnergy.day)),
     ]);
     const pref = prefRows[0];
     const trackingMode: TrackingMode = pref
@@ -321,8 +320,13 @@ export function nutritionData(db: AuthDatabase, userId: string) {
       targets: targets.map((t) => ({ id: t.id, effectiveFrom: t.effectiveFrom, calories: t.calories, proteinG: t.proteinG, carbsG: t.carbsG, fatG: t.fatG, fibreG: t.fibreG })),
       hasGoogleConnected,
       hasOpenWearablesConnected,
+      manualTdees: manualTdeeRows.map((r) => ({ effectiveFrom: r.effectiveFrom, totalKcal: Math.round(r.totalKcal!) })),
       latestManualTdee: manualTdeeRows[0]?.totalKcal != null ? Math.round(manualTdeeRows[0].totalKcal) : null,
     };
+  }
+
+  function resolveManualTdeeForDay(history: { effectiveFrom: string; totalKcal: number }[], day: string): number | null {
+    return history.find((h) => h.effectiveFrom <= day)?.totalKcal ?? null;
   }
 
   function pickEnergy(
@@ -332,10 +336,30 @@ export function nutritionData(db: AuthDatabase, userId: string) {
     trackingMode: TrackingMode,
     primarySource?: SourcePreference,
     sourceSettings: SourceSettings = {},
+    day?: string,
+    manualTdees: { effectiveFrom: string; totalKcal: number }[] = [],
   ): { energy: EnergyRecord | null; stepSource: EnergySource | null } {
     if (trackingMode === "manual") {
       const choices = [preferred === "apple" ? bySource.apple : undefined, bySource.manual];
-      const picked = choices.find((row) => row && isSourceVisible(sourceSettings.energy, row.source));
+      let picked = choices.find((row) => row && isSourceVisible(sourceSettings.energy, row.source));
+      if (!picked && day && isSourceVisible(sourceSettings.energy, "manual")) {
+        const carried = resolveManualTdeeForDay(manualTdees, day);
+        if (carried != null) {
+          picked = {
+            day,
+            source: "manual",
+            totalKcal: carried,
+            activeKcal: bySource.manual?.activeKcal ?? null,
+            steps: bySource.manual?.steps ?? null,
+            activeZoneMinutes: bySource.manual?.activeZoneMinutes ?? null,
+            distanceMeters: null,
+            floors: null,
+            weightKg: bySource.manual?.weightKg ?? null,
+            complete: true,
+            syncedAt: null,
+          };
+        }
+      }
       const steps = picked && isSourceVisible(sourceSettings.steps, picked.source) ? picked.steps : null;
       return { energy: picked ? { ...picked, steps } : null, stepSource: steps == null ? null : picked?.source ?? null };
     }
@@ -577,7 +601,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
       sleepByDay.set(row.day, entry);
     }
     await applyStepWindowAdjustments([day], new Map([[day, energySources]]), sleepByDay, prefs);
-    const { energy, stepSource } = pickEnergy(energySources, prefs.preferredEnergySource, prefs.hasGoogleConnected, prefs.trackingMode, prefs.primaryRecoverySource, prefs.sourceSettings);
+    const { energy, stepSource } = pickEnergy(energySources, prefs.preferredEnergySource, prefs.hasGoogleConnected, prefs.trackingMode, prefs.primaryRecoverySource, prefs.sourceSettings, day, prefs.manualTdees);
     const sleepSources = sleepByDay.get(day) ?? {};
     const sleep = pickSleep(sleepSources, prefs.trackingMode, metricPreference(prefs.sourceSettings, "sleep", prefs.primaryRecoverySource));
 
@@ -714,7 +738,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
       const remaining = totals.calories == null ? target : round1(target - totals.calories);
       const diaryComplete = isDayComplete(day, activeDay);
       const sources = energyByDay.get(day) ?? {};
-      const { energy, stepSource } = pickEnergy(sources, prefs.preferredEnergySource, prefs.hasGoogleConnected, prefs.trackingMode, prefs.primaryRecoverySource, prefs.sourceSettings);
+      const { energy, stepSource } = pickEnergy(sources, prefs.preferredEnergySource, prefs.hasGoogleConnected, prefs.trackingMode, prefs.primaryRecoverySource, prefs.sourceSettings, day, prefs.manualTdees);
       const sleep = pickSleep(sleepByDay.get(day) ?? {}, prefs.trackingMode, metricPreference(prefs.sourceSettings, "sleep", prefs.primaryRecoverySource));
       const recovery = pickRecovery(recoveryByDay.get(day) ?? {}, prefs.trackingMode, prefs.primaryRecoverySource, prefs.sourceSettings);
       const workouts = pickWorkouts(workoutsByDay.get(day) ?? [], prefs.trackingMode, metricPreference(prefs.sourceSettings, "workouts", prefs.primaryWorkoutSource));
@@ -1089,6 +1113,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
       macroTargets: resolveMacroTargets(prefs.targets, today),
       targets: prefs.targets,
       defaultTarget: DEFAULT_CALORIE_TARGET,
+      manualTdees: prefs.manualTdees,
       latestManualTdee: prefs.latestManualTdee,
     };
   }
@@ -1680,7 +1705,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
       const remaining = totals.calories == null ? target : round1(target - totals.calories);
       const diaryComplete = isDayComplete(day, activeDay);
       const sources = energyByDay.get(day) ?? {};
-      const { energy, stepSource } = pickEnergy(sources, prefs.preferredEnergySource, prefs.hasGoogleConnected, prefs.trackingMode, prefs.primaryRecoverySource, prefs.sourceSettings);
+      const { energy, stepSource } = pickEnergy(sources, prefs.preferredEnergySource, prefs.hasGoogleConnected, prefs.trackingMode, prefs.primaryRecoverySource, prefs.sourceSettings, day, prefs.manualTdees);
       const sleep = pickSleep(sleepByDay.get(day) ?? {}, prefs.trackingMode, metricPreference(prefs.sourceSettings, "sleep", prefs.primaryRecoverySource));
       const recovery = pickRecovery(recoveryByDay.get(day) ?? {}, prefs.trackingMode, prefs.primaryRecoverySource, prefs.sourceSettings);
       const workouts = pickWorkouts(workoutsByDay.get(day) ?? [], prefs.trackingMode, metricPreference(prefs.sourceSettings, "workouts", prefs.primaryWorkoutSource));
@@ -1777,6 +1802,7 @@ export function nutritionData(db: AuthDatabase, userId: string) {
       macroTargets: resolveMacroTargets(prefs.targets, calendarToday),
       targets: prefs.targets,
       defaultTarget: DEFAULT_CALORIE_TARGET,
+      manualTdees: prefs.manualTdees,
       latestManualTdee: prefs.latestManualTdee,
     };
 

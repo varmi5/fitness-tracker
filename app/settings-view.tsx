@@ -672,21 +672,35 @@ export function SettingsView({
         )}
 
         {goalTab === "tdee" && (
-          <form onSubmit={submitManualEnergy}>
-            <div className="input-grid">
-              <label>Date<input type="date" value={manualDay} onChange={(e) => e.target.value && setManualDay(e.target.value)} /></label>
-              <label>Total TDEE (kcal)<input inputMode="decimal" value={manualTotal} onChange={(e) => setManualTotal(e.target.value)} placeholder="e.g. 2350" /></label>
-              <label>Weight (kg, optional)<input inputMode="decimal" value={manualWeight} onChange={(e) => setManualWeight(e.target.value)} placeholder="e.g. 74.2" /></label>
-            </div>
-            <details style={{ margin: ".55rem 0 .75rem" }}>
-              <summary>Optional active burn &amp; steps</summary>
-              <div className="input-grid" style={{ marginTop: ".5rem" }}>
-                <label>Active burn (kcal, optional)<input inputMode="decimal" value={manualActive} onChange={(e) => setManualActive(e.target.value)} placeholder="e.g. 480" /></label>
-                <label>Steps (optional)<input inputMode="numeric" value={manualSteps} onChange={(e) => setManualSteps(e.target.value)} placeholder="e.g. 9200" /></label>
+          <>
+            <form onSubmit={submitManualEnergy}>
+              <div className="input-grid">
+                <label>Effective from<input type="date" value={manualDay} onChange={(e) => e.target.value && setManualDay(e.target.value)} /></label>
+                <label>Total TDEE (kcal)<input inputMode="decimal" value={manualTotal} onChange={(e) => setManualTotal(e.target.value)} placeholder="e.g. 2350" /></label>
+                <label>Weight (kg, optional)<input inputMode="decimal" value={manualWeight} onChange={(e) => setManualWeight(e.target.value)} placeholder="e.g. 74.2" /></label>
               </div>
-            </details>
-            <Button variant="secondary" disabled={busy} type="submit">Save manual expenditure</Button>
-          </form>
+              <p className="search-hint">Applied from this date forward — earlier history keeps its previous TDEE.</p>
+              <details style={{ margin: ".55rem 0 .75rem" }}>
+                <summary>Optional active burn &amp; steps</summary>
+                <div className="input-grid" style={{ marginTop: ".5rem" }}>
+                  <label>Active burn (kcal, optional)<input inputMode="decimal" value={manualActive} onChange={(e) => setManualActive(e.target.value)} placeholder="e.g. 480" /></label>
+                  <label>Steps (optional)<input inputMode="numeric" value={manualSteps} onChange={(e) => setManualSteps(e.target.value)} placeholder="e.g. 9200" /></label>
+                </div>
+              </details>
+              <Button variant="secondary" disabled={busy} type="submit">Save manual expenditure</Button>
+            </form>
+            {(settings.manualTdees?.length ?? 0) > 0 && (
+              <div>
+                <h3 style={{ fontSize: ".84rem", color: "var(--muted)", marginBottom: ".3rem" }}>Historical TDEE</h3>
+                {settings.manualTdees?.map((t) => (
+                  <div className="list-item" key={t.effectiveFrom}>
+                    <span className="num">From {t.effectiveFrom}</span>
+                    <strong className="num">{t.totalKcal.toLocaleString("en-GB")} kcal</strong>
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
         )}
 
         {goalTab === "profile" && (

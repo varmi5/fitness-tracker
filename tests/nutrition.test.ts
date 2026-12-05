@@ -220,6 +220,12 @@ test("historical calorie targets, appendItems, duplicate, move date, and provisi
   assert.equal(hist.days[1].diaryComplete, false);
   assert.equal(hist.days[2].diaryComplete, false);
   assert.equal(hist.days[2].totals.calories, null); // Unlogged day stays null, never 0.
+
+  // Manual TDEE carries forward from its latest effective date onwards without modifying earlier dates.
+  const futureDaily = await u1.daily("2026-11-25");
+  assert.equal(futureDaily.energy?.totalKcal, 2400);
+  const earlierDaily = await u1.daily("2026-11-16");
+  assert.equal(earlierDaily.energy?.totalKcal ?? null, null);
 });
 
 test("strict user isolation across meals, templates, energy, and UK library helpers", async () => {
@@ -531,7 +537,8 @@ test("resolveActiveHomeDay rolls over cleanly at midnight and trackingMode stric
   assert.equal(manualHome.showSleep, false);
   assert.equal(manualHome.settings.trackingMode, "manual");
   assert.equal(manualHome.daily.trackingMode, "manual");
-  assert.equal(manualHome.daily.energy, null); // Today has only google energy, never returned in manual mode
+  assert.equal(manualHome.daily.energy?.source, "manual"); // Carries forward yesterday's manual TDEE; never returns google
+  assert.equal(manualHome.daily.energy?.totalKcal, 2100);
   assert.equal(manualHome.daily.energySources.google, undefined);
   assert.equal(manualHome.daily.sleep, null);
   assert.equal(manualHome.daily.recovery, null);
@@ -555,7 +562,8 @@ test("resolveActiveHomeDay rolls over cleanly at midnight and trackingMode stric
   assert.equal(manualHist.days[0].recovery, null);
   assert.deepEqual(manualHist.days[0].workouts, []);
   assert.equal(manualHist.days[1].diaryComplete, false);
-  assert.equal(manualHist.days[1].energy, null);
+  assert.equal(manualHist.days[1].energy?.source, "manual");
+  assert.equal(manualHist.days[1].energy?.totalKcal, 2100);
 
   // Midnight local timezone rollover check (America/New_York UTC-5 in Nov)
   await u3.setPreferences({ timezone: "America/New_York", trackingMode: "fitbit" });

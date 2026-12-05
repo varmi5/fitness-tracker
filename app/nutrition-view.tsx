@@ -121,33 +121,37 @@ export function NutritionView({
   }
 
   const savedManualTdee = settings.latestManualTdee ?? null;
+  const manualTdees = settings.manualTdees;
   const customTdeeActive = burnMode === "custom" && savedManualTdee != null && savedManualTdee > 0;
 
   const effectiveHistory30 = useMemo(() => {
     if (!customTdeeActive || savedManualTdee == null) return history30;
-    const tdee = Math.round(savedManualTdee);
     return {
       ...history30,
-      days: history30.days.map((d) => ({
-        ...d,
-        energy: {
-          day: d.day,
-          activeKcal: d.energy?.activeKcal ?? null,
-          steps: d.energy?.steps ?? null,
-          activeZoneMinutes: d.energy?.activeZoneMinutes ?? null,
-          weightKg: d.energy?.weightKg ?? null,
-          distanceMeters: d.energy?.distanceMeters ?? null,
-          floors: d.energy?.floors ?? null,
-          syncedAt: d.energy?.syncedAt ?? null,
-          totalKcal: tdee,
-          source: "manual" as const,
-          complete: true,
-        },
-        deficit: d.totals.calories != null ? Math.round(tdee - d.totals.calories) : null,
-        provisional: !d.diaryComplete && d.day === today,
-      })),
+      days: history30.days.map((d) => {
+        const dayTdee = manualTdees?.find((m) => m.effectiveFrom <= d.day)?.totalKcal ?? null;
+        if (dayTdee == null) return d;
+        return {
+          ...d,
+          energy: {
+            day: d.day,
+            activeKcal: d.energy?.activeKcal ?? null,
+            steps: d.energy?.steps ?? null,
+            activeZoneMinutes: d.energy?.activeZoneMinutes ?? null,
+            weightKg: d.energy?.weightKg ?? null,
+            distanceMeters: d.energy?.distanceMeters ?? null,
+            floors: d.energy?.floors ?? null,
+            syncedAt: d.energy?.syncedAt ?? null,
+            totalKcal: dayTdee,
+            source: "manual" as const,
+            complete: true,
+          },
+          deficit: d.totals.calories != null ? Math.round(dayTdee - d.totals.calories) : null,
+          provisional: !d.diaryComplete && d.day === today,
+        };
+      }),
     };
-  }, [customTdeeActive, history30, savedManualTdee, today]);
+  }, [customTdeeActive, history30, manualTdees, savedManualTdee, today]);
 
   const isBulkMode = Boolean(settings.bulkMode);
   const dayGoalMet = isCalorieGoalMet(dayView.totals.calories, dayView.target, isBulkMode);
