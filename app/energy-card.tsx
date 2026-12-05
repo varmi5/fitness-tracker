@@ -33,7 +33,7 @@ export function EnergyCard({ pulse }: { pulse: PulseInsightsView }) {
         ["Estimated energy used", energyBank.currentPct == null ? "—" : `${energyBank.drainedPct} pts`],
         ["Waking HR coverage", coveredTime(energyBank.observedMinutes)],
       ],
-      note: "Energy starts from your recovery and sleep estimates. Recorded waking activity draws it down during the day.",
+      note: "Starts from recovery + sleep; waking activity draws it down.",
     },
     {
       label: "HR Index",
@@ -44,7 +44,7 @@ export function EnergyCard({ pulse }: { pulse: PulseInsightsView }) {
         ["HR coverage", coveredTime(stress.observedMinutes)],
         ["Time at low / moderate / high index", hasIndex ? `${stress.lowMinutes} / ${stress.mediumMinutes} / ${stress.highMinutes} min` : "—"],
       ],
-      note: "The index compares recorded waking heart rate with your resting reference and excludes workouts. An average of 1.80 or more is elevated on this scale.",
+      note: "Waking HR vs resting HR, workouts excluded. 1.80+ is elevated.",
     },
     {
       label: "Sleep Debt",
@@ -55,7 +55,7 @@ export function EnergyCard({ pulse }: { pulse: PulseInsightsView }) {
         ["Sleep goal on this date", `${sleep.sleepNeedHours}h`],
         ["Naps on this date", coveredTime(sleep.napMinutes)],
       ],
-      note: "This compares logged sleep, including naps, with the goals for the recorded nights in the past week.",
+      note: "Logged sleep (incl. naps) vs your goal over recorded nights this week.",
     },
   ];
   const selected = metrics.find((metric) => metric.label === openMetric);

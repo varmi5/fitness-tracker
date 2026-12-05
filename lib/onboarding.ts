@@ -13,14 +13,21 @@ export const ACTIVITY_LEVELS: readonly ActivityLevelOption[] = [
   { id: "athlete", label: "Athlete", multiplier: 1.9, detail: "Two-a-day training or heavy physical work" },
 ];
 
-export const CHATGPT_MCP_INSTRUCTIONS = `When I upload a food photo:
-1. Search my saved recipes/foods first via search_saved_foods.
-2. Prioritise weights (g/ml) and packet labels I give; estimate missing portions using objects for scale and account for oils, sauces, and cooking methods with a calMin/calMax uncertainty range.
-3. Leave unknown micronutrients (such as fibre) as null rather than 0.
-4. Only log when I ask, using log_meal with a unique idempotencyKey, and report the saved ID and database totals.
-5. For "add another spoon/item", call update_meal with appendItems instead of creating a duplicate meal.`;
+export const CHATGPT_MCP_INSTRUCTIONS = `When I upload a food photo or ask to log food:
+- Search my saved foods & recipes first via search_saved_foods.
+- Prioritise weights (g/ml) and packet labels I give; estimate missing portions using scale cues and include oils/sauces with a calMin/calMax range.
+- Keep unknown micronutrients (like fibre) as null, never 0.
+- Only log when I ask, using log_meal with a unique idempotencyKey, and reply with the saved meal ID and database totals.
+- For "add another spoon/item", call update_meal with appendItems instead of creating a duplicate meal.`;
 
 export const LLM_MCP_INSTRUCTIONS = CHATGPT_MCP_INSTRUCTIONS;
+
+export const LLM_INSTRUCTION_PLACEMENT = {
+  chatgpt: "Paste in ChatGPT → Settings → Personalization → Custom Instructions.",
+  claude: "Paste in Claude → Settings → Profile preferences (or a Project's instructions).",
+  gemini: "Paste in Gemini → Settings → Saved info (or inside a custom Gem).",
+  muse: "Paste into a Meta Muse chat and say “Remember these rules when logging my meals.”",
+} as const;
 
 export function buildMuseSetupPrompt(mcpUrl: string): string {
   return [
@@ -30,6 +37,14 @@ export function buildMuseSetupPrompt(mcpUrl: string): string {
     "Auth: OAuth",
     "Scopes: fitness:read fitness:write offline_access",
   ].join("\n");
+}
+
+export function buildClaudeCliCommand(mcpUrl: string): string {
+  return `claude mcp add --transport http fitnesstrackr ${mcpUrl}`;
+}
+
+export function buildGeminiCliCommand(mcpUrl: string): string {
+  return `gemini mcp add --transport http --scope user fitnesstrackr ${mcpUrl}`;
 }
 
 export function estimateMifflinTdee(input: {

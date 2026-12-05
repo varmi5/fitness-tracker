@@ -67,6 +67,7 @@ export function MeasurementsView({
   const [date, setDate] = useState(today);
   const [localMsg, setLocalMsg] = useState("");
   const [bioExpanded, setBioExpanded] = useState(false);
+  const [trendMetric, setTrendMetric] = useState<string | undefined>(undefined);
   const { readings, settings } = snapshot;
 
   useEffect(() => {
@@ -185,7 +186,7 @@ export function MeasurementsView({
             </button>
           </div>
         </div>
-        <TrendChart readings={readings} weights={weightReadings} today={today} units={settings.units} height={settings.heightCm} />
+        <TrendChart key={trendMetric ?? "auto"} initialMetric={trendMetric} readings={readings} weights={weightReadings} today={today} units={settings.units} height={settings.heightCm} />
       </>
     );
   }
@@ -478,7 +479,7 @@ export function MeasurementsView({
                 type="button"
                 className="card card-interactive metric-card"
                 key={metric.key}
-                onClick={() => setPage("trends")}
+                onClick={() => { setTrendMetric(metric.key); setPage("trends"); }}
                 style={{ textAlign: "left" }}
               >
                 <div className="split-row">

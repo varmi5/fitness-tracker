@@ -74,12 +74,15 @@ export function ReminderSettings() {
     try { const registration = await navigator.serviceWorker.ready; const subscription = await registration.pushManager.getSubscription(); if (subscription) { setSettings(await post({ action: "unsubscribe", endpoint: subscription.endpoint })); await subscription.unsubscribe(); } setMessage("Notifications removed from this device."); }
     catch { setMessage("Could not remove this device. Please try again."); } finally { setBusy(false); }
   }
-  return <><section className="card"><h2>Meal reminders</h2><p className="search-hint">Opt-in meal reminders use your account’s time zone and display a generic message.</p>
-    <p className="search-hint">On iPhone, add FitnessTrackr to your Home Screen in Safari, open the installed app, then enable notifications here.</p>
+  return <><section className="card"><h2>Meal reminders</h2>
+    <ul className="settings-compact-bullets" style={{ marginBottom: ".65rem" }}>
+      <li>Sent in your account timezone ({settings?.timezone ?? "local"}).</li>
+      <li>On iPhone, add FitnessTrackr to your Home Screen in Safari and open it from there first.</li>
+    </ul>
     {settings && <><label>Reminder times ({settings.timezone})<input value={times} onChange={(e) => setTimes(e.target.value)} placeholder="09:00, 13:00, 18:30" /></label>
-      <p className="search-hint">Up to four times, separated by commas. {settings.deviceCount} device(s) connected · {settings.enabled ? "Reminders on" : "Reminders paused"}</p>
-      {!settings.available && <p>Phone notifications are not configured on this server yet.</p>}
-      {!supported && <p>This browser does not support phone push here. On iPhone, open the installed Home Screen app.</p>}
+      <p className="search-hint">Up to 4 times separated by commas · {settings.deviceCount} device(s) · {settings.enabled ? "On" : "Paused"}</p>
+      {!settings.available && <p>Phone notifications aren’t configured on this server yet.</p>}
+      {!supported && <p>Open FitnessTrackr from your iPhone Home Screen to enable phone push.</p>}
       <div className="button-row"><button type="button" disabled={busy || !supported || !settings.available} onClick={() => void enablePhone()}>Enable on this phone</button>
         <button type="button" className="secondary" disabled={busy} onClick={() => void save(true)}>Save schedule</button>
         <button type="button" className="secondary" disabled={busy || !settings.enabled} onClick={() => void save(false)}>Pause reminders</button>
@@ -88,7 +91,7 @@ export function ReminderSettings() {
   </section>
     <section className="streak-notification-settings" aria-label="Daily streak notifications">
       <h2>Daily streak notification</h2>
-      <p className="search-hint">Choose one daily time. Your food-logging and alcohol-free streak counts can appear on your lock screen.</p>
+      <p className="search-hint">One daily lock-screen ping with your food &amp; alcohol-free streaks.</p>
       {settings && <>
         <label>Streak notification time ({settings.timezone})<input type="time" value={streakTime} onChange={(event) => setStreakTime(event.target.value)} /></label>
         <div className="button-row">

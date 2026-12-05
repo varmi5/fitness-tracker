@@ -6,9 +6,12 @@ import {
   Area,
   AreaChart,
   Bar,
+  BarChart,
   CartesianGrid,
+  Cell,
   ComposedChart,
   Line,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -152,6 +155,11 @@ export function MetricTrendsModal({
       avgOverall: avgOverall.toFixed(1),
       avgMuscular,
       avgCardio,
+      activeDays: valid.length,
+      peak: valid.reduce((a, b) => ((b.overall ?? 0) > (a.overall ?? 0) ? b : a)),
+      avgOverallNum: avgOverall,
+      mSum: valid.reduce((s, d) => s + (d.muscular ?? 0), 0),
+      cSum: valid.reduce((s, d) => s + (d.cardio ?? 0), 0),
     };
   }, [strainChartData]);
 
@@ -163,8 +171,10 @@ export function MetricTrendsModal({
     const avgIn = avg(validIntake.map((d) => d.intake!));
     const avgBurn = avg(validBurn.map((d) => d.burn!));
     const avgDef = avg(validDeficit.map((d) => d.deficit!));
-    return { avgIn, avgBurn, avgDef, intakeDays: validIntake.length, balanceDays: validDeficit.length };
+    return { avgIn, avgBurn, avgDef, intakeDays: validIntake.length, balanceDays: validDeficit.length, onTargetDays: validDeficit.filter((d) => Math.abs(d.deficit!) <= 50).length };
   }, [energyChartData]);
+
+  const balanceColor = (deficit: number | null) => (deficit == null ? "var(--muted-2)" : deficit > 50 ? "#ef4444" : deficit < -50 ? "#3b82f6" : "#10b981");
 
 
   if (!open) return null;
@@ -242,31 +252,50 @@ export function MetricTrendsModal({
                 </div>
               )}
 
+              {strainStats && (() => {
+                const total = strainStats.mSum + strainStats.cSum;
+                const mPct = total > 0 ? Math.round((strainStats.mSum / total) * 100) : 0;
+                const lead = total <= 0 ? "" : mPct >= 60 ? "muscular-led" : mPct <= 40 ? "cardio-led" : "balanced";
+                return (
+                  <div className="chart-takeaway is-info">
+                    Avg {strainStats.avgOverall} strain over {strainStats.activeDays} assessed days · peak {strainStats.peak.overall} on {strainStats.peak.label}{lead ? ` · ${lead}` : ""}
+                  </div>
+                );
+              })()}
+
               <section className="card" style={{ display: "grid", gap: ".5rem" }}>
                 <div className="split-row">
                   <span className="eyebrow">Daily estimated strain</span>
                 </div>
                 <div style={{ width: "100%", height: 220 }}>
                   <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={strainChartData} margin={{ top: 10, right: 8, left: -22, bottom: 0 }}>
-                      <defs>
-                        <linearGradient id="silkStrainGrad" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor="#f97316" stopOpacity={0.35} />
-                          <stop offset="95%" stopColor="#f97316" stopOpacity={0.02} />
-                        </linearGradient>
-                      </defs>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(46,48,64,0.08)" />
+                    <BarChart data={strainChartData} margin={{ top: 10, right: 8, left: -22, bottom: 0 }}>
+                      <CartesianGrid vertical={false} strokeDasharray="3 3" stroke="rgba(46,48,64,0.08)" />
                       <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#585a68" }} minTickGap={22} />
                       <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: "#585a68" }} />
                       <Tooltip />
-                      <Area type="monotone" dataKey="overall" name="Overall Strain" stroke="#f97316" strokeWidth={2.5} fill="url(#silkStrainGrad)" connectNulls={false} />
-                    </AreaChart>
+                      {strainStats && <ReferenceLine y={strainStats.avgOverallNum} stroke="#585a68" strokeDasharray="4 4" />}
+                      <Bar dataKey="overall" name="Overall Strain" radius={[4, 4, 0, 0]} isAnimationActive={false}>
+                        {strainChartData.map((d) => <Cell key={d.day} fill={(d.overall ?? 0) >= 60 ? "#ef4444" : (d.overall ?? 0) >= 30 ? "#f97316" : "#14b8a6"} />)}
+                      </Bar>
+                    </BarChart>
                   </ResponsiveContainer>
                 </div>
+                <div className="strain-split-legend"><span style={{ color: "#14b8a6" }}>&lt;30 light</span><span style={{ color: "#f97316" }}>30–60 moderate</span><span style={{ color: "#ef4444" }}>60+ high</span></div>
               </section>
 
               <section className="card" style={{ display: "grid", gap: ".5rem" }}>
                 <span className="eyebrow">Muscular vs Cardio Distribution</span>
+                {strainStats && strainStats.mSum + strainStats.cSum > 0 && (() => {
+                  const total = strainStats.mSum + strainStats.cSum;
+                  const mPct = Math.round((strainStats.mSum / total) * 100);
+                  return (
+                    <>
+                      <div className="strain-split-bar"><i style={{ width: `${mPct}%`, background: "#8b5cf6" }} /><i style={{ width: `${100 - mPct}%`, background: "#06b6d4" }} /></div>
+                      <div className="strain-split-legend"><span style={{ color: "#8b5cf6" }}>Muscular {mPct}%</span><span style={{ color: "#06b6d4" }}>Cardio {100 - mPct}%</span></div>
+                    </>
+                  );
+                })()}
                 <div style={{ width: "100%", height: 180 }}>
                   <ResponsiveContainer width="100%" height="100%">
                     <ComposedChart data={strainChartData} margin={{ top: 8, right: 8, left: -22, bottom: 0 }}>
@@ -302,28 +331,50 @@ export function MetricTrendsModal({
                 </div>
               </div>
 
-              <p className="metric-provenance">Intake average: {energyStats.intakeDays} complete days. Balance: {energyStats.balanceDays} comparable days. Missing or incomplete food days are excluded; positive deficit means expenditure exceeded intake. Wearable burn is estimated.</p>
+              <div className="chart-takeaway is-info">
+                {energyStats.avgDef == null
+                  ? "Not enough comparable days yet — log meals and sync burn to see your balance."
+                  : energyStats.avgDef > 50
+                    ? `Avg deficit ${energyStats.avgDef} kcal/d · ~${(energyStats.avgDef * 7 / 7700).toFixed(2)} kg/wk est. · ${energyStats.onTargetDays}/${energyStats.balanceDays} days near maintenance`
+                    : energyStats.avgDef < -50
+                      ? `Avg surplus ${Math.abs(energyStats.avgDef)} kcal/d · ~+${(Math.abs(energyStats.avgDef) * 7 / 7700).toFixed(2)} kg/wk est. · ${energyStats.onTargetDays}/${energyStats.balanceDays} days near maintenance`
+                      : `Near maintenance · ${energyStats.onTargetDays}/${energyStats.balanceDays} days within ±50 kcal`}
+              </div>
+              <p className="metric-provenance">{energyStats.intakeDays} complete intake days · {energyStats.balanceDays} comparable days · burn is estimated.</p>
+              <section className="card" style={{ display: "grid", gap: ".5rem" }}>
+                <span className="eyebrow">Daily balance ({days}D)</span>
+                <div style={{ width: "100%", height: 190 }}>
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={energyChartData} margin={{ top: 10, right: 8, left: -12, bottom: 0 }}>
+                      <CartesianGrid vertical={false} strokeDasharray="3 3" stroke="rgba(46,48,64,0.08)" />
+                      <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#585a68" }} minTickGap={22} />
+                      <YAxis tick={{ fontSize: 11, fill: "#585a68" }} />
+                      <Tooltip formatter={(v) => (v == null ? "" : `${Number(v) > 0 ? "Deficit" : "Surplus"} ${Math.abs(Number(v))} kcal`)} />
+                      <ReferenceLine y={0} stroke="#585a68" />
+                      <Bar dataKey="deficit" name="Balance" radius={[4, 4, 0, 0]} isAnimationActive={false}>
+                        {energyChartData.map((d) => <Cell key={d.day} fill={balanceColor(d.deficit)} />)}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+                <div className="strain-split-legend"><span style={{ color: "#ef4444" }}>Above 0 = deficit</span><span style={{ color: "#10b981" }}>±50 balanced</span><span style={{ color: "#3b82f6" }}>Below 0 = surplus</span></div>
+              </section>
               <section className="card" style={{ display: "grid", gap: ".5rem" }}>
                 <span className="eyebrow">Intake vs Expenditure ({days}D)</span>
                 <div style={{ width: "100%", height: 240 }}>
                   <ResponsiveContainer width="100%" height="100%">
                     <ComposedChart data={energyChartData} margin={{ top: 10, right: 8, left: -12, bottom: 0 }}>
-                      <defs>
-                        <linearGradient id="silkIntakeGrad" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor="#6366f1" stopOpacity={0.3} />
-                          <stop offset="95%" stopColor="#6366f1" stopOpacity={0.02} />
-                        </linearGradient>
-                      </defs>
                       <CartesianGrid strokeDasharray="3 3" stroke="rgba(46,48,64,0.08)" />
                       <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#585a68" }} minTickGap={22} />
                       <YAxis tick={{ fontSize: 11, fill: "#585a68" }} />
                       <Tooltip />
-                      <Area type="monotone" dataKey="intake" name="Intake (kcal)" stroke="#6366f1" strokeWidth={2.2} fill="url(#silkIntakeGrad)" connectNulls={false} />
+                      <Bar dataKey="intake" name="Intake (kcal)" fill="#6366f1" fillOpacity={0.55} radius={[4, 4, 0, 0]} isAnimationActive={false} />
                       <Line type="monotone" dataKey="burn" name="Total Burn (kcal)" stroke="#10b981" strokeWidth={2.2} dot={false} connectNulls={false} />
                       <Line type="stepAfter" dataKey="target" name="Historical target (kcal)" stroke="#8b5cf6" strokeDasharray="4 4" dot={false} />
                     </ComposedChart>
                   </ResponsiveContainer>
                 </div>
+                <div className="strain-split-legend"><span style={{ color: "#6366f1" }}>Intake</span><span style={{ color: "#10b981" }}>Burn</span><span style={{ color: "#8b5cf6" }}>Target</span></div>
               </section>
             </>
           )}

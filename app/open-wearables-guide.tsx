@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Copy, ExternalLink } from "lucide-react";
+import { ExternalLink } from "lucide-react";
+import { CopyButton } from "../components/copy-button";
 import type { OpenWearablesIntegrationStatus } from "./types";
 
 type DataSource = "apple" | "android" | "cloud";
@@ -75,15 +76,6 @@ export function OpenWearablesGuide({
     setCompleted(0);
   }
 
-  async function copyValue(value: string, label: string) {
-    try {
-      await navigator.clipboard.writeText(value);
-      onMessage(`${label} copied.`);
-    } catch {
-      onMessage(`Select and copy the ${label.toLowerCase()} manually.`);
-    }
-  }
-
   if (openWearables?.connected) return null;
 
   return (
@@ -111,7 +103,7 @@ export function OpenWearablesGuide({
       {source === "cloud" ? (
         <div className="ow-step-panel">
           <strong>Choose how to connect</strong>
-          <p className="ow-detail">If your wearable app shares data with Apple Health or Health Connect, turn on sharing there first.</p>
+          <p className="ow-detail">Enable sharing in your watch app to Apple Health / Health Connect first.</p>
           <div className="button-row">
             <button type="button" className="secondary compact" onClick={() => chooseSource("apple")}>Use Apple Health</button>
             <button type="button" className="secondary compact" onClick={() => chooseSource("android")}>Use Health Connect</button>
@@ -146,7 +138,7 @@ export function OpenWearablesGuide({
             {step === 0 && (
               <>
                 <strong>{apple ? "Install TestFlight first" : "Prepare Health Connect"}</strong>
-                <p className="ow-detail">{apple ? "TestFlight is Apple's app for installing beta apps. Install it on your iPhone before joining the Open Wearables beta." : "Make sure Health Connect is available on your Android phone before installing the beta."}</p>
+                <p className="ow-detail">{apple ? "Install TestFlight on your iPhone first to join the Open Wearables beta." : "Make sure Health Connect is installed on your Android phone first."}</p>
                 <a className="ow-install-link" href={apple ? "https://apps.apple.com/app/testflight/id899247664" : "https://play.google.com/store/apps/details?id=com.google.android.apps.healthdata"} target="_blank" rel="noreferrer">
                   {apple ? "Download TestFlight" : "Get Health Connect"} <ExternalLink size={13} aria-hidden="true" />
                 </a>
@@ -156,7 +148,7 @@ export function OpenWearablesGuide({
             {step === 1 && (
               <>
                 <strong>Install Open Wearables</strong>
-                <p className="ow-detail">{apple ? "Open the invite on your iPhone and install the beta in TestFlight." : "Open the Firebase invitation on your Android phone and install the beta."}</p>
+                <p className="ow-detail">{apple ? "Open the link below on your iPhone and install via TestFlight." : "Open the Firebase link below on Android to install the beta."}</p>
                 <a
                   className="ow-install-link"
                   href={apple ? "https://testflight.apple.com/join/h2Pv8Dbe" : "https://appdistribution.firebase.dev/i/004703f73822edf9"}
@@ -173,7 +165,7 @@ export function OpenWearablesGuide({
             {step === 2 && (
               <>
                 <strong>Get your pairing code</strong>
-                <p className="ow-detail">Use this one-time code and Host URL in Open Wearables. Only the latest code works; resetting replaces the previous code.</p>
+                <p className="ow-detail">Paste this one-time code and Host URL into Open Wearables (resetting invalidates the old code).</p>
                 {canGenerate && !invite && (
                   <button
                     type="button"
@@ -191,18 +183,26 @@ export function OpenWearablesGuide({
                     </span>
                     <div className="ow-code-row">
                       <code className="ow-code-pill">{invite.code}</code>
-                      <button type="button" className="secondary compact" onClick={() => void copyValue(invite.code, "Code")}>
-                        <Copy size={13} aria-hidden="true" /> Copy code
-                      </button>
+                      <CopyButton
+                        text={invite.code}
+                        label="Copy"
+                        copiedLabel="Copied ✓"
+                        onCopied={() => onMessage("Code copied.")}
+                        onError={() => onMessage("Select and copy the code manually.")}
+                      />
                     </div>
                     {hostUrl && (
                       <>
                         <span className="ow-detail">Host URL</span>
                         <div className="ow-url-row">
                           <code className="ow-url-text">{hostUrl}</code>
-                          <button type="button" className="secondary compact" onClick={() => void copyValue(hostUrl, "Host URL")}>
-                            <Copy size={13} aria-hidden="true" /> Copy URL
-                          </button>
+                          <CopyButton
+                            text={hostUrl}
+                            label="Copy"
+                            copiedLabel="Copied ✓"
+                            onCopied={() => onMessage("Host URL copied.")}
+                            onError={() => onMessage("Select and copy the host URL manually.")}
+                          />
                         </div>
                       </>
                     )}

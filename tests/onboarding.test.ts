@@ -4,7 +4,7 @@ import { after, before, test } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { nutritionData } from "../lib/nutrition-data";
-import { ACTIVITY_LEVELS, buildChatGptTdeePrompt, buildMuseSetupPrompt, estimateMifflinTdee } from "../lib/onboarding";
+import { ACTIVITY_LEVELS, buildChatGptTdeePrompt, buildClaudeCliCommand, buildGeminiCliCommand, buildMuseSetupPrompt, estimateMifflinTdee } from "../lib/onboarding";
 import { linkedWearableProviders } from "../lib/source-priority";
 import * as schema from "../lib/schema";
 
@@ -88,6 +88,17 @@ test("buildMuseSetupPrompt formats Meta Muse remote Streamable HTTP connector pr
   assert.match(prompt, /https:\/\/fitnesstrackr\.co\.uk\/mcp/);
   assert.match(prompt, /OAuth/);
   assert.match(prompt, /fitness:read fitness:write offline_access/);
+});
+
+test("buildClaudeCliCommand and buildGeminiCliCommand format remote HTTP MCP CLI commands", () => {
+  assert.equal(
+    buildClaudeCliCommand("https://fitnesstrackr.co.uk/mcp"),
+    "claude mcp add --transport http fitnesstrackr https://fitnesstrackr.co.uk/mcp",
+  );
+  assert.equal(
+    buildGeminiCliCommand("https://fitnesstrackr.co.uk/mcp"),
+    "gemini mcp add --transport http --scope user fitnesstrackr https://fitnesstrackr.co.uk/mcp",
+  );
 });
 
 test("onboarding flag starts true for new users, persists completion per user, and resets cleanly", async () => {

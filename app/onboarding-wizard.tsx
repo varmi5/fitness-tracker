@@ -6,13 +6,13 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  Copy,
   Dumbbell,
   ExternalLink,
   Sparkles,
   Upload,
   X,
 } from "lucide-react";
+import { CopyButton } from "../components/copy-button";
 import {
   AppleHealthIcon,
   FitbitBrandIcon,
@@ -22,8 +22,11 @@ import {
 import {
   ACTIVITY_LEVELS,
   buildChatGptTdeePrompt,
+  buildClaudeCliCommand,
+  buildGeminiCliCommand,
   buildMuseSetupPrompt,
   estimateMifflinTdee,
+  LLM_INSTRUCTION_PLACEMENT,
   LLM_MCP_INSTRUCTIONS,
 } from "../lib/onboarding";
 import { formatSourceLabel, linkedWearableProviders } from "../lib/source-priority";
@@ -116,7 +119,7 @@ export function OnboardingWizard({
   );
   const [estActivityId, setEstActivityId] = useState<string>("moderate");
   const [wearableNote, setWearableNote] = useState("");
-  const [selectedLlm, setSelectedLlm] = useState<"chatgpt" | "muse">("chatgpt");
+  const [selectedLlm, setSelectedLlm] = useState<"chatgpt" | "claude" | "gemini" | "muse">("chatgpt");
 
   // Step 2: Goal & Profile
   const [bulkMode, setBulkMode] = useState(Boolean(settings.bulkMode));
@@ -639,17 +642,14 @@ export function OnboardingWizard({
 
                 <details className="card" style={{ background: "var(--surface-soft)", padding: ".85rem" }}>
                   <summary style={{ fontWeight: 650, fontSize: ".86rem", cursor: "pointer" }}>
-                    Using Apple Health, Garmin, or ChatGPT to find your TDEE?
+                    Find your TDEE (Apple Health / AI prompt)
                   </summary>
                   <div style={{ display: "grid", gap: ".6rem", marginTop: ".65rem" }}>
-                    <p style={{ fontSize: ".79rem" }}>
-                      <strong>Apple Health tip:</strong> Open Health → Browse → Activity and add your 7-day average{" "}
-                      <em>Resting Energy</em> + <em>Active Energy</em>, use an{" "}
-                      <a href="https://tdeecalculator.net/" target="_blank" rel="noreferrer">
-                        online TDEE Calculator <ExternalLink size={12} style={{ display: "inline" }} />
-                      </a>
-                      , or paste this tailored prompt into ChatGPT:
-                    </p>
+                    <ul className="settings-compact-bullets">
+                      <li><strong>Apple Health:</strong> Health → Browse → Activity → add 7-day avg <em>Resting</em> + <em>Active Energy</em>.</li>
+                      <li><strong>Calculator:</strong> Use an <a href="https://tdeecalculator.net/" target="_blank" rel="noreferrer">online TDEE calculator <ExternalLink size={12} style={{ display: "inline" }} /></a>.</li>
+                      <li><strong>AI prompt:</strong> Paste the prompt below into ChatGPT, Claude, Gemini, or Meta Muse:</li>
+                    </ul>
                     <label>
                       Optional wearable / training note (added to prompt)
                       <input
@@ -658,21 +658,16 @@ export function OnboardingWizard({
                         placeholder="e.g. Apple Watch avg 1,720 resting + 540 active kcal, 4 gym days"
                       />
                     </label>
-                    <pre className="prompt-preview-box">{chatGptTdeePrompt}</pre>
-                    <button
-                      type="button"
-                      className="secondary compact"
-                      onClick={async () => {
-                        try {
-                          await navigator.clipboard.writeText(chatGptTdeePrompt);
-                          onMessage("ChatGPT TDEE prompt copied.");
-                        } catch {
-                          onMessage("Copy blocked — select the prompt text above.");
-                        }
-                      }}
-                    >
-                      <Copy size={14} /> Copy ChatGPT TDEE Prompt
-                    </button>
+                    <div className="prompt-copy-block">
+                      <pre className="prompt-preview-box">{chatGptTdeePrompt}</pre>
+                      <CopyButton
+                        text={chatGptTdeePrompt}
+                        label="Copy AI TDEE Prompt"
+                        copiedLabel="Copied ✓"
+                        onCopied={() => onMessage("AI TDEE prompt copied.")}
+                        onError={() => onMessage("Copy blocked — select the prompt text above.")}
+                      />
+                    </div>
                   </div>
                 </details>
               </div>
@@ -900,17 +895,16 @@ export function OnboardingWizard({
               <Sparkles size={19} />
               <h2>4. Connect AI Assistant (LLMs · MCP)</h2>
             </div>
-            <p style={{ fontSize: ".83rem" }}>
-              Log meals from food photos and ask about your sleep, calories, and workouts using ChatGPT or Meta Muse.
-              {!mcpEnabled && " (Note: MCP is currently disabled on this server until enabled by the host.)"}
-            </p>
+            <ul className="connector-steps" style={{ listStyle: "disc", marginBlock: 0 }}>
+              <li>Log meals from food photos and ask about sleep, calories, and workouts.</li>
+              <li>Pick your AI assistant below and connect via OAuth 2.1.{!mcpEnabled && " (MCP is currently disabled by host.)"}</li>
+            </ul>
 
-            <div className="button-row" role="tablist" aria-label="Choose AI assistant">
+            <div className="pill-tabs" role="tablist" aria-label="Choose AI assistant">
               <button
                 type="button"
                 role="tab"
                 aria-selected={selectedLlm === "chatgpt"}
-                className={selectedLlm === "chatgpt" ? "compact" : "secondary compact"}
                 onClick={() => setSelectedLlm("chatgpt")}
               >
                 ChatGPT
@@ -918,8 +912,23 @@ export function OnboardingWizard({
               <button
                 type="button"
                 role="tab"
+                aria-selected={selectedLlm === "claude"}
+                onClick={() => setSelectedLlm("claude")}
+              >
+                Claude
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={selectedLlm === "gemini"}
+                onClick={() => setSelectedLlm("gemini")}
+              >
+                Gemini
+              </button>
+              <button
+                type="button"
+                role="tab"
                 aria-selected={selectedLlm === "muse"}
-                className={selectedLlm === "muse" ? "compact" : "secondary compact"}
                 onClick={() => setSelectedLlm("muse")}
               >
                 Meta Muse
@@ -928,90 +937,104 @@ export function OnboardingWizard({
 
             <div style={{ display: "grid", gap: ".45rem", minWidth: 0 }}>
               <span style={{ fontSize: ".78rem", fontWeight: 620 }}>Your Private MCP Server URL</span>
-              <div className="mono-box">{mcpUrl}</div>
-              <button
-                type="button"
-                className="secondary compact"
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(mcpUrl);
-                    onMessage("MCP URL copied.");
-                  } catch {
-                    onMessage("Copy blocked — select the URL above.");
-                  }
-                }}
-              >
-                <Copy size={14} /> Copy MCP URL
-              </button>
+              <div className="mono-copy-row">
+                <div className="mono-box">{mcpUrl}</div>
+                <CopyButton
+                  text={mcpUrl}
+                  label="Copy"
+                  copiedLabel="Copied ✓"
+                  onCopied={() => onMessage("MCP URL copied.")}
+                  onError={() => onMessage("Copy blocked — select the URL above.")}
+                />
+              </div>
             </div>
 
             {selectedLlm === "chatgpt" ? (
-              <ol className="connector-steps">
-                <li>
-                  Open{" "}
-                  <a href="https://chatgpt.com/plugins" target="_blank" rel="noreferrer">
-                    ChatGPT on the web
-                  </a>{" "}
-                  and go to <strong>Apps / Connectors → Add custom MCP server</strong>.
-                </li>
-                <li>
-                  Paste <code>{mcpUrl}</code>, pick <strong>OAuth</strong>, and sign in to your FitnessTrackr account.
-                </li>
-                <li>
-                  Approve read/write permissions, then enable <strong>FitnessTrackr</strong> inside any web or mobile chat.
-                </li>
-              </ol>
+              <ul className="connector-steps" style={{ listStyle: "disc" }}>
+                <li>Open <a href="https://chatgpt.com/plugins" target="_blank" rel="noreferrer">ChatGPT Plugins</a> on the web → <strong>+</strong> → <strong>Add custom MCP server</strong>.</li>
+                <li>Paste <code>{mcpUrl}</code> and choose <strong>OAuth</strong>.</li>
+                <li>Sign in to FitnessTrackr and approve permissions.</li>
+                <li>Enable <strong>FitnessTrackr</strong> in any web or mobile chat.</li>
+              </ul>
+            ) : selectedLlm === "claude" ? (
+              <div style={{ display: "grid", gap: ".55rem", minWidth: 0 }}>
+                <ul className="connector-steps" style={{ listStyle: "disc" }}>
+                  <li><strong>Web / Desktop / Mobile:</strong> Open <a href="https://claude.ai/settings/connectors" target="_blank" rel="noreferrer">claude.ai/settings/connectors</a> → <strong>Add custom connector</strong>.</li>
+                  <li>Paste <code>{mcpUrl}</code>, sign in to FitnessTrackr, and approve permissions.</li>
+                  <li><strong>Claude Code CLI:</strong> Run the command below and finish browser sign-in:</li>
+                </ul>
+                <div className="prompt-copy-block">
+                  <pre className="prompt-preview-box">{buildClaudeCliCommand(mcpUrl)}</pre>
+                  <CopyButton
+                    text={buildClaudeCliCommand(mcpUrl)}
+                    label="Copy Claude CLI Command"
+                    copiedLabel="Copied ✓"
+                    onCopied={() => onMessage("Claude CLI command copied.")}
+                    onError={() => onMessage("Copy blocked — select the command above.")}
+                  />
+                </div>
+              </div>
+            ) : selectedLlm === "gemini" ? (
+              <div style={{ display: "grid", gap: ".55rem", minWidth: 0 }}>
+                <ul className="connector-steps" style={{ listStyle: "disc" }}>
+                  <li><strong>Gemini Web:</strong> Open <a href="https://gemini.google.com" target="_blank" rel="noreferrer">gemini.google.com</a> → <strong>Settings &amp; help → Connected Apps / Custom Apps → Add a custom app</strong>.</li>
+                  <li>Paste <code>{mcpUrl}</code> and sign in with OAuth (personal Google account + Keep Activity on).</li>
+                  <li><strong>Gemini CLI:</strong> Run the command below, open <code>gemini</code>, then run <code>/mcp auth fitnesstrackr</code>:</li>
+                </ul>
+                <div className="prompt-copy-block">
+                  <pre className="prompt-preview-box">{buildGeminiCliCommand(mcpUrl)}</pre>
+                  <CopyButton
+                    text={buildGeminiCliCommand(mcpUrl)}
+                    label="Copy Gemini CLI Command"
+                    copiedLabel="Copied ✓"
+                    onCopied={() => onMessage("Gemini CLI command copied.")}
+                    onError={() => onMessage("Copy blocked — select the command above.")}
+                  />
+                </div>
+              </div>
             ) : (
               <div style={{ display: "grid", gap: ".55rem", minWidth: 0 }}>
-                <ol className="connector-steps">
-                  <li>
-                    Open{" "}
-                    <a href="https://ai.meta.com/muse/" target="_blank" rel="noreferrer">
-                      Meta Muse
-                    </a>{" "}
-                    and either paste the setup prompt below into a chat, or go to <strong>Settings → Connectors → Add custom connector</strong>.
-                  </li>
-                  <li>
-                    Use <code>{mcpUrl}</code> with <strong>OAuth</strong>, then sign in to FitnessTrackr and approve permissions.
-                  </li>
-                </ol>
-                <pre className="prompt-preview-box">{buildMuseSetupPrompt(mcpUrl)}</pre>
-                <button
-                  type="button"
-                  className="secondary compact"
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(buildMuseSetupPrompt(mcpUrl));
-                      onMessage("Meta Muse setup prompt copied.");
-                    } catch {
-                      onMessage("Copy blocked — select the prompt above.");
-                    }
-                  }}
-                >
-                  <Copy size={14} /> Copy Muse Setup Prompt
-                </button>
+                <ul className="connector-steps" style={{ listStyle: "disc" }}>
+                  <li><strong>Fastest (Muse chat):</strong> Open <a href="https://ai.meta.com/muse/" target="_blank" rel="noreferrer">Meta Muse</a> and paste the prompt below.</li>
+                  <li><strong>Muse Settings:</strong> Go to <strong>Settings → Connectors → Add custom connector</strong> → paste <code>{mcpUrl}</code> → choose <strong>OAuth</strong>.</li>
+                  <li>Sign in to FitnessTrackr and approve permissions.</li>
+                </ul>
+                <div className="prompt-copy-block">
+                  <pre className="prompt-preview-box">{buildMuseSetupPrompt(mcpUrl)}</pre>
+                  <CopyButton
+                    text={buildMuseSetupPrompt(mcpUrl)}
+                    label="Copy Muse Setup Prompt"
+                    copiedLabel="Copied ✓"
+                    onCopied={() => onMessage("Meta Muse setup prompt copied.")}
+                    onError={() => onMessage("Copy blocked — select the prompt above.")}
+                  />
+                </div>
               </div>
             )}
 
-            <div style={{ display: "grid", gap: ".45rem" }}>
-              <button
-                type="button"
-                className="secondary compact"
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(LLM_MCP_INSTRUCTIONS);
-                    onMessage("Meal-logging custom instructions copied.");
-                  } catch {
-                    onMessage("Copy blocked — see Settings → AI Assistants.");
-                  }
-                }}
-              >
-                <Copy size={14} /> Copy Meal-Logging Instructions
-              </button>
-              <a href="/connect" target="_blank" rel="noreferrer" style={{ fontSize: ".8rem" }}>
-                Open full AI assistant connection guide ↗
-              </a>
-            </div>
+            <details style={{ minWidth: 0 }}>
+              <summary style={{ fontSize: ".83rem", fontWeight: 600, cursor: "pointer" }}>
+                Meal-logging instructions (optional)
+              </summary>
+              <ul className="settings-compact-bullets" style={{ marginTop: ".45rem" }}>
+                <li><strong>Where to paste:</strong> {LLM_INSTRUCTION_PLACEMENT[selectedLlm]}</li>
+                <li><strong>Why:</strong> Checks your saved foods first, accounts for oils/sauces, and prevents duplicate logs.</li>
+              </ul>
+              <div className="prompt-copy-block" style={{ marginTop: ".5rem" }}>
+                <pre className="prompt-preview-box">{LLM_MCP_INSTRUCTIONS}</pre>
+                <CopyButton
+                  text={LLM_MCP_INSTRUCTIONS}
+                  label="Copy Meal-Logging Instructions"
+                  copiedLabel="Copied ✓"
+                  onCopied={() => onMessage("Meal-logging instructions copied.")}
+                  onError={() => onMessage("Copy blocked — see Settings → AI Assistants.")}
+                />
+              </div>
+            </details>
+
+            <a href="/connect" target="_blank" rel="noreferrer" style={{ fontSize: ".8rem" }}>
+              Open full AI assistant connection guide ↗
+            </a>
 
             <div className="split-row" style={{ gap: ".5rem" }}>
               <button type="button" className="secondary" onClick={() => setStep(3)}>

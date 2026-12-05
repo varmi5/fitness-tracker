@@ -67,8 +67,8 @@ export function PublicHome({ signup }: { signup: boolean }) {
             </li>
             <li>
               <MessageCircle aria-hidden="true" />
-              <h3>Connect ChatGPT</h3>
-              <p>Add FitnessTrackr if your ChatGPT account supports custom connectors. Turn on Hevy in the same chat to ask about both.</p>
+              <h3>Connect your AI</h3>
+              <p>Link ChatGPT, Claude, Gemini, or Meta Muse to log meals from photos and review workouts + sleep together.</p>
               <Link href="/connect">See setup steps <ArrowRight size={16} aria-hidden="true" /></Link>
             </li>
           </ol>

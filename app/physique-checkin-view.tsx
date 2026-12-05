@@ -512,8 +512,10 @@ export function PhysiqueCheckinView({
           {loading ? <p role="status">Loading check-ins…</p> : loadError ?
             <button type="button" onClick={() => setLoadAttempt((attempt) => attempt + 1)}>Retry loading check-ins</button> : (
             <form className="physique-lock" onSubmit={(event) => void unlock(event)}>
-              <p className="metric-provenance">Your passphrase stays on this device. Keep it safe so you can unlock your check-ins on any device. FitnessTrackr can’t recover this passphrase.</p>
-              {hasUnprotected && <p className="metric-provenance">Unlocking protects your existing photos and turns off any link that shares them. You can create a new link after this.</p>}
+              <ul className="settings-compact-bullets">
+                <li>Your passphrase never leaves your device — save it safely since we can’t recover it.</li>
+                {hasUnprotected && <li>Unlocking encrypts existing photos and disables old share links (you can create a new one after).</li>}
+              </ul>
               <label>Physique passphrase<input type="password" autoComplete={vault ? "current-password" : "new-password"}
                 minLength={vault ? 1 : 12} maxLength={512} required value={passphrase} onChange={(event) => setPassphrase(event.target.value)} /></label>
               {!vault && <label>Confirm passphrase<input type="password" autoComplete="new-password" required

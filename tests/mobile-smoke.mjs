@@ -337,34 +337,37 @@ try {
 
     await page.getByRole("button", { name: "Open settings", exact: true }).click();
     {
-        const manualHeading = page.getByRole("heading", { name: "Manual Daily Expenditure (TDEE)", exact: true });
-        const expSourceHeading = page.getByRole("heading", { name: "Expenditure Source & Timezone", exact: true });
-        await manualHeading.waitFor();
-        await expSourceHeading.waitFor();
-        const manualBox = await manualHeading.boundingBox();
-        const expSourceBox = await expSourceHeading.boundingBox();
-        assert.ok(manualBox && expSourceBox && manualBox.y < expSourceBox.y, "Manual TDEE card must appear above Preferred expenditure source");
-        await expSourceHeading.click();
-        const sourceSelect = page.getByLabel("Preferred expenditure source");
+        const goalsHeading = page.getByRole("heading", { name: "Goals & Profile", exact: true });
+        const syncHeading = page.getByRole("heading", { name: "Sync, Timezone & Step Window", exact: true });
+        await goalsHeading.waitFor();
+        await syncHeading.waitFor();
+        const goalsBox = await goalsHeading.boundingBox();
+        const syncBox = await syncHeading.boundingBox();
+        assert.ok(goalsBox && syncBox && goalsBox.y < syncBox.y, "Goals & Profile (Manual TDEE) must appear above Sync, Timezone & Step Window");
+        await goalsHeading.click();
+        await page.getByRole("tab", { name: "Manual TDEE", exact: true }).click();
+        await page.getByRole("button", { name: "Save manual expenditure", exact: true }).waitFor();
+        await syncHeading.click();
+        const sourceSelect = page.getByLabel("Preferred expenditure mode");
         await sourceSelect.waitFor();
         const optionTexts = await sourceSelect.locator("option").allInnerTexts();
-        assert.deepEqual(optionTexts, ["Manual TDEE entry", "Google Health (Fitbit Air)"]);
+        assert.deepEqual(optionTexts, ["Manual TDEE entry", "Live Wearables (Fitbit / Apple Health / Garmin)"]);
         const settingsText = await page.locator("main").innerText();
         assert.equal(settingsText.includes("Wearables"), true, "Settings must include the shared Wearables setup");
 
-        // Stage 6: Training & Strain -> Walking Contribution settings
-        const walkingHeading = page.getByRole("heading", { name: /Walking Contribution/ });
-        await walkingHeading.waitFor();
-        await walkingHeading.click();
-        const stepThresholdInput = page.getByRole("spinbutton", { name: "Daily step threshold" });
+        // Stage 6: Goals & Profile -> Steps & HR (walking contribution) settings
+        await goalsHeading.click();
+        await page.getByRole("tab", { name: "Steps & HR", exact: true }).click();
+        const stepThresholdInput = page.getByRole("spinbutton", { name: "Daily step goal" });
         await stepThresholdInput.fill("11000");
         await page.getByRole("button", { name: "Save strain & walking settings", exact: true }).click();
         await page.getByText("Strain & walking settings saved.").waitFor();
         await page.locator(".toast-dismiss").click();
 
-        const googleHeading = page.getByRole("heading", { name: "Google Health (Fitbit Air)", exact: true });
-        await googleHeading.waitFor();
-        await googleHeading.click();
+        const appsHeading = page.getByRole("heading", { name: "Connected Apps & Wearables", exact: true });
+        await appsHeading.waitFor();
+        await appsHeading.click();
+        await page.getByRole("tab", { name: /Fitbit \(Google\)/ }).click();
         const syncButton = page.getByRole("button", { name: "Sync Now", exact: true });
         await syncButton.waitFor();
         const status = { available: true, connected: true, status: "connected", accountLabel: "synthetic@example.test", canWriteNutrition: true, mealSync: { pending: 0, failed: 1, verified: 2, lastVerifiedAt: "2026-11-17T12:00:00Z", lastError: "Google meal creation returned HTTP 400; check serving.food_measurement_unit." } };
@@ -481,7 +484,7 @@ try {
 
     // Verify success toast auto-dismisses after ~3s
     await page.getByRole("button", { name: "Open settings", exact: true }).click();
-    await page.getByRole("heading", { name: "Expenditure Source & Timezone", exact: true }).click();
+    await page.getByRole("heading", { name: "Sync, Timezone & Step Window", exact: true }).click();
     await page.getByRole("button", { name: "Save preferences", exact: true }).click();
     const toast = page.locator(".feedback");
     await toast.waitFor({ state: "visible" });

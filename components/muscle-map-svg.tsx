@@ -14,16 +14,34 @@ const PART_GROUP: Partial<Record<string, MuscleGroup>> = {
 };
 const pathsFor = (part: AnatomyPart) => [...(part.path.common ?? []), ...(part.path.left ?? []), ...(part.path.right ?? [])];
 
-function observed(entry?: MuscleFreshnessEntry) {
-  return entry?.lastTrainedDay != null;
+export type MuscleState = "worked" | "resting" | "rested" | "none";
+
+/** Classified only from observed workout timing and load; never a recovery percentage. */
+export function muscleState(entry?: MuscleFreshnessEntry): MuscleState {
+  const hours = entry?.hoursSinceTrained;
+  if (entry?.lastTrainedDay == null || hours == null) return "none";
+  if (hours < 24 || (hours < 48 && ((entry.sessionLoadRatio ?? 0) >= 1.15 || entry.weeklyWorkingSets >= 6))) return "worked";
+  if (hours < 72) return "resting";
+  return "rested";
 }
+const STATE_META: Record<MuscleState, { color: string; label: string; pill: string }> = {
+  worked: { color: "var(--muscle-strained)", label: "Recently worked", pill: "danger-soft" },
+  resting: { color: "var(--muscle-recovering)", label: "Resting", pill: "amber-soft" },
+  rested: { color: "var(--muscle-rested)", label: "Rested (3d+)", pill: "teal-soft" },
+  none: { color: "var(--muscle-body)", label: "No history", pill: "" },
+};
 function colorFor(entry?: MuscleFreshnessEntry) {
-  if (!observed(entry)) return "var(--muscle-body)";
-  return entry?.status === "tracked" ? "var(--accent)" : "var(--muscle-recovering)";
+  return STATE_META[muscleState(entry)].color;
 }
 function labelFor(entry: MuscleFreshnessEntry) {
-  if (!observed(entry)) return "No history";
-  return entry.status === "tracked" ? "Personal baseline" : "Building baseline";
+  return STATE_META[muscleState(entry)].label;
+}
+function shortElapsed(entry: MuscleFreshnessEntry) {
+  const h = entry.hoursSinceTrained;
+  if (h == null) return "—";
+  if (h < 1) return "<1h";
+  if (h < 48) return `${Math.floor(h)}h`;
+  return `${Math.floor(h / 24)}d`;
 }
 function elapsedLabel(entry: MuscleFreshnessEntry) {
   if (entry.hoursSinceTrained == null) return "No mapped session in 42 days";
@@ -51,6 +69,9 @@ export function MuscleFreshnessMap({ entries, compact = false, onExpandAll }: Mu
   const [side, setSide] = useState<"front" | "back">(BACK_ONLY_MUSCLES.has(mostWorked) ? "back" : "front");
   const byMuscle = new Map(normalized.map((entry) => [entry.muscle, entry]));
   const active = byMuscle.get(selected)!;
+  const worked = normalized.filter((entry) => muscleState(entry) === "worked");
+  const rested = normalized.filter((entry) => muscleState(entry) === "rested");
+  const hasHistory = normalized.some((entry) => muscleState(entry) !== "none");
   const anatomy = side === "front" ? bodyFront : bodyBack;
   const select = (muscle: MuscleGroup, switchSide = false) => {
     setSelected(muscle);
@@ -73,13 +94,33 @@ export function MuscleFreshnessMap({ entries, compact = false, onExpandAll }: Mu
         </button>}
       </div>
 
+      {hasHistory && (
+        <div className="muscle-summary-strip">
+          {([["Recently worked", worked, "worked"], ["Rested (3d+)", rested, "rested"]] as const).map(([title, list, state]) => (
+            <div key={title} className="muscle-summary-row">
+              <span className="muscle-summary-title">
+                <span className="muscle-chip-dot" style={{ background: STATE_META[state].color }} aria-hidden="true" />
+                {title}
+              </span>
+              <span className="muscle-mini-chips">
+                {list.length ? list.map((entry) => (
+                  <button key={entry.muscle} type="button" className="muscle-mini-chip" onClick={() => select(entry.muscle, true)}>
+                    {entry.muscle} · {shortElapsed(entry)}
+                  </button>
+                )) : <small className="muted">None</small>}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Condensed Anatomy Stage: Figure Left + Selectable Sets List Right */}
       <div className="muscle-stage muscle-stage-split">
         <div className="muscle-stage-figure">
           <svg viewBox={side === "front" ? "0 70 724 1320" : "724 70 724 1320"}
             className="muscle-svg" role="group" aria-label={`${side === "front" ? "Front" : "Back"} muscle training history; select a group for details`}>
             <title>{`Muscle training history — ${side} view`}</title>
-            <desc>Colours show recorded training and baseline availability. They do not show physiological recovery.</desc>
+            <desc>Colours show how recently each muscle was trained. They do not show physiological recovery.</desc>
             {anatomy.filter((part) => !PART_GROUP[part.slug]).flatMap((part) => pathsFor(part).map((d, index) => (
               <path key={`${part.slug}-${index}`} d={d} fill="var(--muscle-body)" opacity={0.65} />
             )))}
@@ -113,7 +154,7 @@ export function MuscleFreshnessMap({ entries, compact = false, onExpandAll }: Mu
             >
               <span className="muscle-chip-dot" style={{ background: colorFor(entry) }} aria-hidden="true" />
               <span className="muscle-side-name">{entry.muscle}</span>
-              <span className="num muscle-side-sets">{entry.weeklyWorkingSets}</span>
+              <span className="num muscle-side-sets">{shortElapsed(entry)} · {entry.weeklyWorkingSets}s</span>
             </button>
           ))}
         </div>
@@ -122,25 +163,25 @@ export function MuscleFreshnessMap({ entries, compact = false, onExpandAll }: Mu
       {/* Selected Muscle Focus Detail */}
       <div className="muscle-detail-bar" aria-live="polite" aria-atomic="true">
         <div className="split-row"><strong>{active.muscle}</strong>
-          <span className="pill">{labelFor(active)}</span>
+          <span className={`pill ${STATE_META[muscleState(active)].pill}`}>{labelFor(active)}</span>
         </div>
-        <div className="split-row" style={{ fontSize: ".8rem", color: "var(--muted)", gap: ".5rem", flexWrap: "wrap" }}>
-          <span>{elapsedLabel(active)}</span><span className="num">{active.weeklyWorkingSets} sets (7d)</span>
+        <div className="energy-strip" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))", marginTop: 0 }}>
+          <div className="energy-cell"><span>Last trained</span><strong className="num">{active.hoursSinceTrained == null ? "—" : `${shortElapsed(active)} ago`}</strong></div>
+          <div className="energy-cell"><span>7d sets</span><strong className="num">{active.weeklyWorkingSets}</strong></div>
+          <div className="energy-cell"><span>vs usual</span><strong className="num">{active.sessionLoadRatio != null ? `${active.sessionLoadRatio.toFixed(2)}×` : "—"}</strong></div>
         </div>
         <p className="muted" style={{ fontSize: ".74rem", margin: 0 }}>
-          {active.sessionLoadRatio != null
-            ? `Latest session: ${active.sessionLoadRatio.toFixed(2)}× your prior typical load for this muscle. `
-            : `${active.trainingDays ?? 0} distinct training days recorded. `}
-          Recovery percentage unavailable.
+          Based on workout timing &amp; set load. Recovery percentage unavailable.
         </p>
       </div>
 
       {/* Key & Notes Underneath */}
       <div className="muscle-key-row" aria-label="Anatomy color key">
         {[
-          ["var(--accent)", "Personal baseline", "3+ days"],
-          ["var(--muscle-recovering)", "Building baseline", "1–2 days"],
-          ["var(--muscle-body)", "No history", "Unknown"],
+          ["var(--muscle-strained)", "Recently worked", "<48h"],
+          ["var(--muscle-recovering)", "Resting", "1–3d"],
+          ["var(--muscle-rested)", "Rested (3d+)", "3d+"],
+          ["var(--muscle-body)", "No history", "none logged"],
         ].map(([color, title, sub]) => (
           <div key={title} className="muscle-key-item">
             <span className="muscle-chip-dot" style={{ background: color }} aria-hidden="true" />

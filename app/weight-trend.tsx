@@ -46,6 +46,11 @@ export function WeightTrendChart({ readings, through, from, units }: { readings:
   const yTicks = weightTicks(valid.map((point) => displayValue(point.average, weight, units)), units);
   const changeKg = valid.length >= 2 ? latestAverage.average - valid[0].average : null;
   const change = changeKg == null ? null : Math.round(displayValue(changeKg, weight, units) * 10) / 10 || 0;
+  const spanWeeks = valid.length >= 2 ? (Date.parse(valid[valid.length - 1].date) - Date.parse(valid[0].date)) / (7 * dayMs) : 0;
+  const perWeek = change != null && spanWeeks >= 1 ? change / spanWeeks : null;
+  const pace = perWeek == null ? null
+    : Math.abs(perWeek) < 0.1 ? `Holding steady (±${weightNumber.format(Math.abs(perWeek))} ${unit}/wk)`
+      : `Trending ${perWeek < 0 ? "down −" : "up +"}${weightNumber.format(Math.abs(perWeek))} ${unit}/wk over ${Math.round(spanWeeks)} weeks`;
 
   return (
     <section className="weight-history" aria-label="Weight history">
@@ -66,6 +71,7 @@ export function WeightTrendChart({ readings, through, from, units }: { readings:
           {change != null && <small>First to last week</small>}
         </div>
       </div>
+      {pace && <div className="chart-takeaway is-info">{pace}</div>}
       <div className="weight-history-plot">
         <ResponsiveContainer width="100%" height={238}>
           <LineChart data={chart} margin={{ top: 12, right: 18, left: 0, bottom: 2 }} accessibilityLayer>

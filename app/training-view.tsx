@@ -3,10 +3,10 @@
 import { canStartGoogleLink } from "./google-access-panel";
 import { useEffect, useState, type ChangeEvent } from "react";
 import { ArrowLeft, ChevronLeft, ChevronRight, RefreshCw, SlidersHorizontal, Upload } from "lucide-react";
-import { Area, AreaChart, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { BevelScoreRing } from "../components/bevel-widgets";
 import { FitbitPulseIcon, FlameBurnIcon, FootstepsIcon } from "../components/icons";
-import { MuscleFreshnessMap } from "../components/muscle-map-svg";
+import { MuscleFreshnessMap, muscleState } from "../components/muscle-map-svg";
 import type { StrainActivityBreakdown } from "../lib/strain-data";
 import { computeTargetStrain } from "../lib/strain-engine";
 import type { LoadStatusAssessment, TrainingLoadSummary } from "../lib/training-load";
@@ -17,6 +17,7 @@ import {
   type DailyStrainView,
   type GoogleIntegrationStatus,
   type HevyIntegrationStatus,
+  type NutritionHistory,
   type OpenWearablesIntegrationStatus,
   type PulseInsightsView,
   type RecoveryInsightView,
@@ -29,6 +30,7 @@ interface TrainingViewProps {
   timezone?: string;
   selectedDay: string;
   strain: DailyStrainView;
+  history30?: NutritionHistory;
   recoveryInsights?: RecoveryInsightView;
   pulseInsights?: PulseInsightsView | null;
   strainSettings: StrainSettings;
@@ -96,8 +98,10 @@ export function TrainingView({
   timezone = "Europe/London",
   selectedDay,
   strain,
+  history30,
   recoveryInsights,
   pulseInsights,
+  strainSettings,
   hevy,
   google,
   openWearables,
@@ -173,6 +177,60 @@ export function TrainingView({
   const trackedCount = loads?.muscleFreshness?.filter((muscle) => muscle.status === "tracked").length ?? 0;
   const calibratingCount = loads?.muscleFreshness?.filter((muscle) => muscle.status === "calibrating").length ?? 0;
   const unknownCount = loads?.muscleFreshness?.filter((muscle) => muscle.status === "unknown").length ?? 0;
+
+  const stateCounts = { worked: 0, resting: 0, rested: 0, none: 0 };
+  for (const muscle of loads?.muscleFreshness ?? []) stateCounts[muscleState(muscle)] += 1;
+  const anyMuscleHistory = stateCounts.worked + stateCounts.resting + stateCounts.rested > 0;
+  const muscleSubtitle = anyMuscleHistory
+    ? `${stateCounts.worked} worked recently · ${stateCounts.resting} resting · ${stateCounts.rested} rested`
+    : `${stateCounts.none} no history`;
+
+  const stepGoal = strainSettings?.walkingStepThreshold ?? 10500;
+  const stepsByDay = new Map((history30?.days ?? []).map((d) => [d.day, d.energy?.steps ?? null]));
+  if (walkingActivity?.walkingDetail?.totalSteps != null) stepsByDay.set(selectedDay, walkingActivity.walkingDetail.totalSteps);
+  const walkingWeek = Array.from({ length: 7 }, (_, i) => {
+    const day = addDays(selectedDay, i - 6);
+    return {
+      day,
+      label: new Date(`${day}T12:00:00Z`).toLocaleDateString("en-GB", { timeZone: "UTC", weekday: "short" }),
+      steps: stepsByDay.get(day) ?? null,
+    };
+  });
+  const loggedWalkDays = walkingWeek.filter((d) => d.steps != null);
+  const avgSteps = loggedWalkDays.length ? Math.round(loggedWalkDays.reduce((s, d) => s + (d.steps ?? 0), 0) / loggedWalkDays.length) : null;
+  const goalDays = loggedWalkDays.filter((d) => (d.steps ?? 0) >= stepGoal).length;
+  const peakSteps = loggedWalkDays.length ? Math.max(...loggedWalkDays.map((d) => d.steps ?? 0)) : null;
+  const walkingChart = (
+    <section className="card" style={{ display: "grid", gap: ".5rem" }} aria-label="7-day walking steps">
+      <div className="split-row">
+        <span className="eyebrow">Walking · last 7 days</span>
+        <span className="pill">{loggedWalkDays.length ? `${goalDays}/${loggedWalkDays.length} hit goal` : "No steps"}</span>
+      </div>
+      {loggedWalkDays.length ? (
+        <>
+          <div className="chart" style={{ height: 150 }}>
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={walkingWeek} margin={{ top: 6, right: 6, left: -18, bottom: 0 }}>
+                <CartesianGrid vertical={false} stroke="var(--border)" />
+                <XAxis dataKey="label" tick={{ fontSize: 10 }} />
+                <YAxis tick={{ fontSize: 10 }} width={42} />
+                <Tooltip formatter={(v) => (v == null ? "No data" : `${Number(v).toLocaleString("en-GB")} steps`)} />
+                <ReferenceLine y={stepGoal} stroke="var(--amber)" strokeDasharray="4 4" />
+                <Bar dataKey="steps" name="Steps" radius={[5, 5, 0, 0]} isAnimationActive={false}>
+                  {walkingWeek.map((d) => <Cell key={d.day} fill={(d.steps ?? 0) >= stepGoal ? "#14b8a6" : "#6366f1"} />)}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+          <div className="chart-takeaway is-info">
+            Avg {avgSteps?.toLocaleString("en-GB")} steps/day · {goalDays}/{loggedWalkDays.length} days hit {stepGoal.toLocaleString("en-GB")} · Peak {peakSteps?.toLocaleString("en-GB")}
+          </div>
+        </>
+      ) : (
+        <p className="empty">No step data in the last 7 days.</p>
+      )}
+    </section>
+  );
 
   // ===========================================================================
   // FULL-PAGE BEVEL DRILL-DOWN VIEWS
@@ -254,6 +312,7 @@ export function TrainingView({
                         <XAxis dataKey="day" tickFormatter={(d: string) => d.slice(5)} tick={{ fontSize: 10 }} />
                         <YAxis tick={{ fontSize: 10 }} width={32} />
                         <Tooltip />
+                        <Bar dataKey="rawLoad" name="Daily load" fill="var(--purple)" fillOpacity={0.35} radius={[3, 3, 0, 0]} isAnimationActive={false} />
                         <Area
                           type="monotone"
                           dataKey="optimalMax"
@@ -332,6 +391,7 @@ export function TrainingView({
                         <XAxis dataKey="day" tickFormatter={(d: string) => d.slice(5)} tick={{ fontSize: 10 }} />
                         <YAxis tick={{ fontSize: 10 }} width={32} />
                         <Tooltip />
+                        <Bar dataKey="rawLoad" name="Daily load" fill="var(--blue)" fillOpacity={0.35} radius={[3, 3, 0, 0]} isAnimationActive={false} />
                         <Area
                           type="monotone"
                           dataKey="optimalMax"
@@ -509,6 +569,7 @@ export function TrainingView({
               </div> : <p className="metric-provenance">{act.status === "disabled" ? "Walking Strain is turned off." : "Workout step data is missing, so eligible steps are unavailable."}</p>}
             </>}
           </section>
+          {walkingChart}
         </>;
       }
       if (act) {
@@ -789,10 +850,32 @@ export function TrainingView({
                 </strong>
               </div>
             </div>
-            <p style={{ fontSize: ".76rem", color: "var(--muted)", margin: 0 }}>{effectiveRecovery == null ? "Personalized strain guidance is unavailable until sleep and vitals sync (pull 14 or 30 days in Settings if missing)." : target.guidance}</p>
+            <p style={{ fontSize: ".76rem", color: "var(--muted)", margin: 0 }}>{effectiveRecovery == null ? "Sync sleep & vitals in Settings to unlock strain guidance." : target.guidance}</p>
+            {(() => {
+              const m = dayStrain?.muscularStrain ?? 0;
+              const c = dayStrain?.cardioStrain ?? 0;
+              const w = walkingActivity && walkingActivity.status !== "incomplete" ? walkingActivity.overallPointsContribution : 0;
+              const total = m + c + w;
+              if (total <= 0) return null;
+              const pct = (v: number) => Math.round((v / total) * 100);
+              return (
+                <>
+                  <div className="strain-split-bar" role="img" aria-label={`Muscular ${pct(m)}%, Cardio ${pct(c)}%, Walking ${pct(w)}%`}>
+                    <i style={{ width: `${(m / total) * 100}%`, background: "var(--purple)" }} />
+                    <i style={{ width: `${(c / total) * 100}%`, background: "var(--blue)" }} />
+                    <i style={{ width: `${(w / total) * 100}%`, background: "var(--teal)" }} />
+                  </div>
+                  <div className="strain-split-legend">
+                    <span>Muscular {pct(m)}%</span><span>Cardio {pct(c)}%</span><span>Walking {pct(w)}%</span>
+                  </div>
+                </>
+              );
+            })()}
           </div>
         </div>
       </section>
+
+      {walkingChart}
 
       {/* Long-Term Cardio & Muscular Load Cards (Percentage display → Full-Page Drill-Down) */}
       {(() => {
@@ -903,7 +986,7 @@ export function TrainingView({
               <div style={{ fontSize: ".78rem", color: "var(--muted)", marginTop: ".15rem" }}>
                 {loadsBusy && !loads
                   ? "Loading Hevy muscle map…"
-                  : loadError ?? `${trackedCount} tracked · ${calibratingCount} calibrating · ${unknownCount} unknown`}
+                  : loadError ?? muscleSubtitle}
               </div>
             </div>
             <span className="pill">

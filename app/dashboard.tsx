@@ -1574,6 +1574,7 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
             timezone={settings.timezone}
             selectedDay={trainingDay}
             strain={trainingStrain}
+            history30={history30}
             recoveryInsights={trainingRecovery}
             pulseInsights={isFitbitMode ? (trainingDay === homeDay ? pulseInsights : trainingPulse) : null}
             strainSettings={strainSettings}
@@ -1836,7 +1837,7 @@ export function Dashboard({ initial, savedAt, updateStartupCache }: {
           aria-label="Quick log"
           onClick={() => { setQuickLogMounted(true); setQuickLogOpen(true); }}
         >
-          <Plus size={22} aria-hidden="true" />
+          <Plus size={19} strokeWidth={2.5} aria-hidden="true" />
         </button>
         {tabs.slice(2).map(({ title, icon: Icon }) => (
           <button

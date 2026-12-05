@@ -145,7 +145,7 @@ export function NutritionView({
 
   const diaryContent = (
     <>
-      <p className="metric-provenance">Food scores are experimental heuristics, not validated health ratings. Names and available metadata can misclassify foods. Unknown nutrients remain unknown; logged totals can be partial.</p>
+      <p className="metric-provenance">Food scores are rough heuristics, not medical ratings · missing nutrients stay blank.</p>
       {/* Sleek Bevel Calorie Intake Linear Slider */}
       <CalorieSlider
         title="Calorie Intake"
@@ -459,7 +459,7 @@ export function NutritionView({
           </div>
         </section>
 
-        <NutritionTrends history={history30} tracker={tracker} trackingMode={settings.trackingMode} weightPreference={settings.sourceSettings?.weight} />
+        <NutritionTrends history={history30} tracker={tracker} trackingMode={settings.trackingMode} weightPreference={settings.sourceSettings?.weight} bulkMode={isBulkMode} proteinTargetG={dayView.macroTargets.proteinG} span={balanceWindow === "7d" ? 7 : 30} onSpanChange={(next) => setBalanceWindow(next === 7 ? "7d" : "30d")} />
       </>
     );
   }

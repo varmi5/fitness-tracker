@@ -253,15 +253,15 @@ export function evaluateEnergyBalance(avgDeficitKcal: number | null, isBulkMode:
     };
   }
   void isBulkMode;
-  if (avgDeficitKcal > 0) return {
-    label: "Estimated deficit", tone: "neutral",
-    summary: `Recorded intake is ~${Math.round(avgDeficitKcal)} kcal/d below estimated expenditure on comparable days.`,
+  if (avgDeficitKcal > 50) return {
+    label: `Deficit · −${Math.round(avgDeficitKcal)} kcal/d`, tone: "danger",
+    summary: `~${Math.round(avgDeficitKcal)} kcal/d under burn (~${(avgDeficitKcal * 7 / 7700).toFixed(2)} kg/wk est.)`,
   };
-  if (avgDeficitKcal < 0) return {
-    label: "Estimated surplus", tone: "neutral",
-    summary: `Recorded intake is ~${Math.round(Math.abs(avgDeficitKcal))} kcal/d above estimated expenditure on comparable days.`,
+  if (avgDeficitKcal < -50) return {
+    label: `Surplus · +${Math.round(Math.abs(avgDeficitKcal))} kcal/d`, tone: "blue",
+    summary: `~${Math.round(Math.abs(avgDeficitKcal))} kcal/d over burn`,
   };
-  return { label: "Estimated balance", tone: "neutral", summary: "Recorded intake and estimated expenditure match on comparable days; measurement uncertainty still applies." };
+  return { label: "Balanced", tone: "teal", summary: "Near maintenance (±50 kcal/d of burn)" };
 }
 
 export function EnergyBalanceScale({
@@ -292,12 +292,14 @@ export function EnergyBalanceScale({
 
   const pinColor =
     verdict.tone === "teal"
-      ? "var(--status-good)"
+      ? "#10b981"
       : verdict.tone === "amber"
         ? "var(--amber)"
         : verdict.tone === "danger"
-          ? "var(--status-bad)"
-          : "var(--text)";
+          ? "#ef4444"
+          : verdict.tone === "blue"
+            ? "#3b82f6"
+            : "var(--text)";
 
   const inner = (
     <div style={{ display: "grid", gap: ".55rem", width: "100%" }}>
@@ -319,7 +321,7 @@ export function EnergyBalanceScale({
             />
           )}
         </div>
-        <div className="split-row" style={{ fontSize: ".7rem", color: "var(--muted)", marginTop: ".3rem" }}>
+        <div className="balance-scale-labels">
           <span>Deficit</span>
           <span>Maintenance</span>
           <span>Surplus</span>

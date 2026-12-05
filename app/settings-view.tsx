@@ -9,14 +9,33 @@ import type { PulseInsightsView } from "./types";
 import { ReminderSettings } from "./reminder-settings";
 import { MacroTargetEditor } from "./macro-target-editor";
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode, type Ref } from "react";
-import { AlertTriangle, ArrowDownToLine, Bug, ChevronDown, ChevronRight, Copy, Fingerprint, RefreshCw, ShieldCheck, Upload } from "lucide-react";
+import { CopyButton } from "../components/copy-button";
+import {
+  AlertTriangle,
+  ArrowDownToLine,
+  Bell,
+  BookOpen,
+  Bug,
+  ChevronDown,
+  ChevronRight,
+  Database,
+  Fingerprint,
+  Flame,
+  Layers,
+  RefreshCw,
+  ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
+  Upload,
+  Watch,
+} from "lucide-react";
 import { TwoWaySyncIcon } from "../components/icons";
 import { Button } from "../components/ui/button";
 import { authClient } from "../lib/auth-client";
 import { STEP_GOAL_TOLERANCE_PERCENT } from "../lib/consistency-calendar";
 import { displayUnit, displayValue, metrics, type Reading } from "../lib/metrics";
 import { type EnergySource, type TrackingMode } from "../lib/nutrition-model";
-import { buildMuseSetupPrompt, LLM_MCP_INSTRUCTIONS } from "../lib/onboarding";
+import { buildClaudeCliCommand, buildGeminiCliCommand, buildMuseSetupPrompt, LLM_INSTRUCTION_PLACEMENT, LLM_MCP_INSTRUCTIONS } from "../lib/onboarding";
 import { formatSourceLabel } from "../lib/source-priority";
 import { OpenWearablesGuide } from "./open-wearables-guide";
 import {
@@ -113,16 +132,29 @@ export function SettingsView({
 }: SettingsViewProps) {
   const notifications = useRef<HTMLDetailsElement>(null);
   const googlePanel = useRef<HTMLDetailsElement>(null);
+  const passkeyPanel = useRef<HTMLDetailsElement>(null);
   const stepGoalInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (openNotifications) notifications.current?.scrollIntoView({ block: "start" });
   }, [openNotifications]);
   useEffect(() => {
-    if (openGoogle) googlePanel.current?.scrollIntoView({ block: "start" });
+    if (openGoogle) {
+      setAppTab("google");
+      googlePanel.current?.scrollIntoView({ block: "start" });
+    }
   }, [openGoogle]);
   useEffect(() => {
-    if (openStepGoal) stepGoalInput.current?.scrollIntoView({ block: "center" });
+    if (openStepGoal) {
+      setGoalTab("steps");
+      stepGoalInput.current?.scrollIntoView({ block: "center" });
+    }
   }, [openStepGoal]);
+  useEffect(() => {
+    if (openPasskeys) {
+      setAccountTab("passkeys");
+      passkeyPanel.current?.scrollIntoView({ block: "start" });
+    }
+  }, [openPasskeys]);
   const resolvedInitialMode: TrackingMode =
     settings.trackingMode ?? (settings.preferredEnergySource === "google" ? "fitbit" : "manual");
   const [targetCalories, setTargetCalories] = useState(String(settings.targetToday));
@@ -140,7 +172,10 @@ export function SettingsView({
   const [primaryWorkoutSource, setPrimaryWorkoutSource] = useState(settings.primaryWorkoutSource ?? "auto");
   const [autoSyncEnabled, setAutoSyncEnabled] = useState(settings.autoSyncEnabled !== false);
   const [stepDayMode, setStepDayMode] = useState<"calendar" | "sleep">(settings.stepDayMode === "sleep" ? "sleep" : "calendar");
-  const [selectedLlm, setSelectedLlm] = useState<"chatgpt" | "muse">("chatgpt");
+  const [goalTab, setGoalTab] = useState<"macros" | "sleep" | "steps" | "tdee" | "profile">(openStepGoal ? "steps" : "macros");
+  const [appTab, setAppTab] = useState<"wearables" | "google" | "hevy" | "mfp" | "garmin">(openGoogle ? "google" : "wearables");
+  const [accountTab, setAccountTab] = useState<"passkeys" | "password">(openPasskeys ? "passkeys" : "passkeys");
+  const [selectedLlm, setSelectedLlm] = useState<"chatgpt" | "claude" | "gemini" | "muse">("chatgpt");
   const [owInvite, setOwInvite] = useState<{ code: string; expiresAt: string | null; apiUrl: string | null } | null>(null);
 
   const [walkingEnabled, setWalkingEnabled] = useState(strainSettings?.walkingEnabled ?? true);
@@ -380,13 +415,30 @@ export function SettingsView({
         onNutritionAction({ action: "preferences", data: { sourceSettings } }, "Data source settings saved.")} />;
   }
 
+  const hasQuickSync = Boolean(
+    (google.connected && google.status !== "reconnect_required") ||
+    (openWearables?.owUserId && onSyncOpenWearables) ||
+    (hevy?.connected && onSyncHevy),
+  );
+  async function handleQuickSync() {
+    const jobs: Promise<unknown>[] = [];
+    if (google.connected && google.status !== "reconnect_required") jobs.push(onSyncGoogle(3));
+    if (openWearables?.owUserId && onSyncOpenWearables) jobs.push(onSyncOpenWearables(3));
+    if (hevy?.connected && onSyncHevy) jobs.push(onSyncHevy());
+    await Promise.all(jobs);
+  }
+  const linkedCount = [
+    Boolean(openWearables?.connected),
+    Boolean(google.connected),
+    Boolean(hevy?.connected),
+  ].filter(Boolean).length;
+
   return (
     <>
-      <section className="card" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: ".75rem", flexWrap: "wrap" }}>
+      <section className="card" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: ".75rem", flexWrap: "wrap", padding: ".75rem .9rem" }}>
         <div style={{ minWidth: 0 }}>
-          <strong style={{ fontSize: "1rem", overflowWrap: "anywhere" }}>{userName || "Member"}</strong>
-          <div style={{ fontSize: ".76rem", color: "var(--muted)" }}>
-            Silk Telemetry ·{" "}
+          <strong style={{ fontSize: ".96rem", overflowWrap: "anywhere" }}>{userName || "Member"}</strong>
+          <div style={{ fontSize: ".74rem", color: "var(--muted)" }}>
             {google.connected && openWearables?.connected
               ? "Google Health + Open Wearables"
               : google.connected
@@ -399,126 +451,706 @@ export function SettingsView({
             {hevy?.connected ? " · Hevy connected" : ""}
           </div>
         </div>
-        <div style={{ display: "inline-flex", alignItems: "center", gap: ".45rem" }}>
+        <div style={{ display: "inline-flex", alignItems: "center", gap: ".4rem", flexWrap: "wrap" }}>
+          {hasQuickSync && (
+            <button
+              type="button"
+              className="secondary compact"
+              disabled={busy || googleSyncPct != null}
+              onClick={() => void handleQuickSync()}
+            >
+              <RefreshCw size={13} className={googleSyncPct != null ? "spin" : undefined} />
+              {googleSyncPct != null ? `${googleSyncPct}%` : "Sync"}
+            </button>
+          )}
           {onOpenOnboarding && (
             <button type="button" className="secondary compact" onClick={onOpenOnboarding}>
               Setup guide
             </button>
           )}
-          {isOwner && <span className="pill teal-soft">Owner account</span>}
+          {isOwner && <span className="pill teal-soft">Owner</span>}
           <span className="pill accent-soft">Pro</span>
         </div>
       </section>
 
-      {isOwner && (
-        <a className="settings-support-link card" href="/support#google-access">
-          <ShieldCheck size={18} aria-hidden="true" />
-          <span><strong>Google Health access</strong><small>Review connections and sync activity</small></span>
-          <ChevronRight size={17} aria-hidden="true" />
-        </a>
-      )}
-      <a className="settings-support-link card" href="/support">
-        <Bug size={18} aria-hidden="true" />
-        <span><strong>Support &amp; feedback</strong><small>Report a bug or suggest a feature</small></span>
-        <ChevronRight size={17} aria-hidden="true" />
-      </a>
-
-      {/* Nutrition Targets */}
+      <SettingsGroup label="Goals & Profile">
       <SettingsDropdown
-        title="Calorie & Macro Targets"
-        subtitle={
-          bulkMode
-            ? "Bulk mode: green when intake meets/exceeds target, red when under target."
-            : "Cut / Deficit mode: green when intake stays at/under target, red when over target."
-        }
-        badge={bulkMode ? "Bulk mode" : "Cut / Deficit"}
+        id="strain-walking-settings"
+        title="Goals & Profile"
+        icon={<Flame size={15} />}
+        iconTone="amber"
+        defaultOpen={openStepGoal}
+        badge={`${settings.targetToday.toLocaleString("en-GB")} kcal · ${Number(sleepGoalHours || 8)}h`}
         badgeClass={bulkMode ? "accent-soft" : "teal-soft"}
       >
-        <div className="segments" role="group" aria-label="Calorie goal mode">
-          <button
-            type="button"
-            aria-pressed={!bulkMode}
-            disabled={busy}
-            onClick={() => selectBulkMode(false)}
-          >
-            Cut / Deficit (under = green)
+        <div className="pill-tabs" role="tablist" aria-label="Goal and profile settings">
+          <button type="button" role="tab" aria-selected={goalTab === "macros"} onClick={() => setGoalTab("macros")}>
+            Calories &amp; Macros
           </button>
-          <button
-            type="button"
-            aria-pressed={bulkMode}
-            disabled={busy}
-            onClick={() => selectBulkMode(true)}
-          >
-            Bulk mode (over = green)
+          <button type="button" role="tab" aria-selected={goalTab === "sleep"} onClick={() => setGoalTab("sleep")}>
+            Sleep
+          </button>
+          <button type="button" role="tab" aria-selected={goalTab === "steps"} onClick={() => setGoalTab("steps")}>
+            Steps &amp; HR
+          </button>
+          <button type="button" role="tab" aria-selected={goalTab === "tdee"} onClick={() => setGoalTab("tdee")}>
+            Manual TDEE
+          </button>
+          <button type="button" role="tab" aria-selected={goalTab === "profile"} onClick={() => setGoalTab("profile")}>
+            Body Profile
           </button>
         </div>
-        <MacroTargetEditor initial={settings.macroTargets} today={today} busy={busy} onSave={onNutritionAction} />
 
-        {settings.targets.length > 0 && (
-          <div>
-            <h3 style={{ fontSize: ".84rem", color: "var(--muted)", marginBottom: ".3rem" }}>Historical targets</h3>
-            {settings.targets.map((t) => (
-              <div className="list-item" key={t.id}>
-                <span className="num">From {t.effectiveFrom}</span>
-                <strong className="num">{t.calories.toLocaleString("en-GB")} kcal</strong>
+        {goalTab === "macros" && (
+          <>
+            <div className="segments" role="group" aria-label="Calorie goal mode">
+              <button
+                type="button"
+                aria-pressed={!bulkMode}
+                disabled={busy}
+                onClick={() => selectBulkMode(false)}
+              >
+                Cut (under = green)
+              </button>
+              <button
+                type="button"
+                aria-pressed={bulkMode}
+                disabled={busy}
+                onClick={() => selectBulkMode(true)}
+              >
+                Bulk (over = green)
+              </button>
+            </div>
+            <MacroTargetEditor initial={settings.macroTargets} today={today} busy={busy} onSave={onNutritionAction} />
+            {settings.targets.length > 0 && (
+              <div>
+                <h3 style={{ fontSize: ".84rem", color: "var(--muted)", marginBottom: ".3rem" }}>Historical targets</h3>
+                {settings.targets.map((t) => (
+                  <div className="list-item" key={t.id}>
+                    <span className="num">From {t.effectiveFrom}</span>
+                    <strong className="num">{t.calories.toLocaleString("en-GB")} kcal</strong>
+                  </div>
+                ))}
               </div>
-            ))}
+            )}
+          </>
+        )}
+
+        {goalTab === "sleep" && (
+          <>
+            <form onSubmit={(event) => {
+              event.preventDefault();
+              const minutes = Math.round(Number(sleepGoalHours) * 60);
+              if (!Number.isFinite(minutes) || minutes < 240 || minutes > 720 || !sleepGoalFrom) {
+                onMessage("Enter a sleep goal from 4 to 12 hours and an effective date.");
+                return;
+              }
+              void onNutritionAction({ action: "preferences", data: { sleepGoalMinutes: minutes, sleepGoalEffectiveFrom: sleepGoalFrom } }, "Sleep goal saved.");
+            }}>
+              <div className="input-grid">
+                <label>Sleep goal (hours)<input type="number" min="4" max="12" step="0.25" inputMode="decimal" value={sleepGoalHours} onChange={(event) => setSleepGoalHours(event.target.value)} required /></label>
+                <label>Effective from<input type="date" value={sleepGoalFrom} onChange={(event) => setSleepGoalFrom(event.target.value)} required /></label>
+              </div>
+              <p className="search-hint">Applied from this date forward — earlier history keeps its old goal.</p>
+              <Button type="submit" disabled={busy}>Save sleep goal</Button>
+            </form>
+            {(settings.sleepGoals?.length ?? 0) > 0 && <div>{settings.sleepGoals?.map((goal) => <div className="list-item" key={goal.effectiveFrom}><span>From {goal.effectiveFrom}</span><strong>{Number((goal.goalMinutes / 60).toFixed(2))}h</strong></div>)}</div>}
+          </>
+        )}
+
+        {goalTab === "steps" && (
+          <form
+            style={{ display: "grid", gap: ".75rem" }}
+            onSubmit={async (e: FormEvent) => {
+              e.preventDefault();
+              if (!onSaveStrainSettings) return;
+              await onSaveStrainSettings({
+                walkingEnabled,
+                walkingStepThreshold: Number(walkingStepThreshold),
+                walkingSensitivity,
+                walkingMaxPoints: Math.max(0, Math.min(15, Number(walkingMaxPoints) || 5)),
+                maxHrBpm: maxHrBpm.trim() ? Number(maxHrBpm) : null,
+                age: hrAge.trim() ? Number(hrAge) : null,
+              });
+            }}
+          >
+            <label className="check-row" style={{ display: "flex", alignItems: "center", gap: ".5rem" }}>
+              <input
+                type="checkbox"
+                checked={walkingEnabled}
+                onChange={(e) => setWalkingEnabled(e.target.checked)}
+              />
+              <span>Include eligible non-workout walking in Overall Strain</span>
+            </label>
+
+            <div className="field-grid">
+              <label>
+                Daily step goal ({Number(walkingStepThreshold || 0).toLocaleString("en-GB")} steps)
+                <input
+                  type="range"
+                  min={0}
+                  max={25000}
+                  step={500}
+                  value={walkingStepThreshold}
+                  onChange={(e) => setWalkingStepThreshold(e.target.value)}
+                />
+                <input
+                  ref={stepGoalInput}
+                  type="number"
+                  min={0}
+                  max={25000}
+                  step={1}
+                  required
+                  value={walkingStepThreshold}
+                  onChange={(e) => setWalkingStepThreshold(e.target.value)}
+                  aria-label="Daily step goal"
+                  aria-describedby="step-goal-help"
+                />
+              </label>
+
+              <label>
+                Walking Sensitivity
+                <select
+                  value={walkingSensitivity}
+                  onChange={(e) => setWalkingSensitivity(e.target.value as "low" | "normal" | "high")}
+                >
+                  <option value="low">Low</option>
+                  <option value="normal">Normal (Default)</option>
+                  <option value="high">High</option>
+                </select>
+              </label>
+
+              <label>
+                Max Walking Points Cap (0–15)
+                <input
+                  type="number"
+                  min={0}
+                  max={15}
+                  step={0.5}
+                  value={walkingMaxPoints}
+                  onChange={(e) => setWalkingMaxPoints(e.target.value)}
+                />
+              </label>
+
+              <label>
+                Known Max HR (bpm, optional)
+                <input
+                  type="number"
+                  min={120}
+                  max={230}
+                  placeholder="e.g. 192"
+                  value={maxHrBpm}
+                  onChange={(e) => setMaxHrBpm(e.target.value)}
+                />
+              </label>
+
+              <label>
+                Age (for HR zone estimate if Max HR unset)
+                <input
+                  type="number"
+                  min={13}
+                  max={100}
+                  placeholder="e.g. 28"
+                  value={hrAge}
+                  onChange={(e) => setHrAge(e.target.value)}
+                />
+              </label>
+            </div>
+
+            <ul className="settings-compact-bullets" id="step-goal-help">
+              <li>Days within {STEP_GOAL_TOLERANCE_PERCENT}% of your step goal stay green in the Calendar.</li>
+              <li>Only non-workout steps above your threshold count (max {walkingMaxPoints || 5} pts) so logged workouts never double-count.</li>
+              <li>If Max HR is blank, zones fall back to 220 − age (or 190 bpm).</li>
+            </ul>
+
+            <div className="button-row">
+              <Button type="submit" disabled={busy || !onSaveStrainSettings}>
+                Save strain &amp; walking settings
+              </Button>
+            </div>
+          </form>
+        )}
+
+        {goalTab === "tdee" && (
+          <form onSubmit={submitManualEnergy}>
+            <div className="input-grid">
+              <label>Date<input type="date" value={manualDay} onChange={(e) => e.target.value && setManualDay(e.target.value)} /></label>
+              <label>Total TDEE (kcal)<input inputMode="decimal" value={manualTotal} onChange={(e) => setManualTotal(e.target.value)} placeholder="e.g. 2350" /></label>
+              <label>Weight (kg, optional)<input inputMode="decimal" value={manualWeight} onChange={(e) => setManualWeight(e.target.value)} placeholder="e.g. 74.2" /></label>
+            </div>
+            <details style={{ margin: ".55rem 0 .75rem" }}>
+              <summary>Optional active burn &amp; steps</summary>
+              <div className="input-grid" style={{ marginTop: ".5rem" }}>
+                <label>Active burn (kcal, optional)<input inputMode="decimal" value={manualActive} onChange={(e) => setManualActive(e.target.value)} placeholder="e.g. 480" /></label>
+                <label>Steps (optional)<input inputMode="numeric" value={manualSteps} onChange={(e) => setManualSteps(e.target.value)} placeholder="e.g. 9200" /></label>
+              </div>
+            </details>
+            <Button variant="secondary" disabled={busy} type="submit">Save manual expenditure</Button>
+          </form>
+        )}
+
+        {goalTab === "profile" && (
+          <form onSubmit={submitProfile} method="post">
+            <div className="input-grid">
+              <label>
+                Height (cm)
+                <input name="height" type="number" inputMode="decimal" min="1" max="300" step="0.1" defaultValue={tracker.settings.heightCm ?? ""} />
+              </label>
+              <label>
+                Measurement units
+                <select name="units" defaultValue={tracker.settings.units}>
+                  <option value="metric">Metric (cm, kg)</option>
+                  <option value="imperial">Imperial (in, lb)</option>
+                </select>
+              </label>
+              <label>
+                Birth date (for Biological Age)
+                <input name="birthDate" type="date" max={today} defaultValue={tracker.settings.birthDate ?? ""} />
+              </label>
+              <label>
+                Biological sex (for VO2 &amp; Healthspan)
+                <select name="biologicalSex" defaultValue={tracker.settings.biologicalSex ?? ""}>
+                  <option value="">Not set</option>
+                  <option value="male">Male</option>
+                  <option value="female">Female</option>
+                </select>
+              </label>
+            </div>
+            <label>
+              Goals
+              <textarea name="goals" maxLength={2000} rows={2} defaultValue={tracker.settings.goals} />
+            </label>
+            {tracker.settings.heightCm && (
+              <p style={{ fontSize: ".82rem" }}>
+                Waist target (½ height) ·{" "}
+                <strong className="num">
+                  {displayValue(tracker.settings.heightCm / 2, waistMetric, tracker.settings.units).toFixed(1)}{" "}
+                  {displayUnit(waistMetric, tracker.settings.units)}
+                </strong>
+              </p>
+            )}
+            <Button disabled={busy} type="submit">Save profile</Button>
+          </form>
+        )}
+      </SettingsDropdown>
+      </SettingsGroup>
+
+      <SettingsGroup label="Wearables & Data">
+      <SettingsDropdown
+        id="open-wearables-settings"
+        title="Connected Apps & Wearables"
+        detailsRef={googlePanel}
+        defaultOpen={openGoogle}
+        icon={<Watch size={15} />}
+        iconTone="accent"
+        badge={
+          google.status === "reconnect_required"
+            ? "Reconnect"
+            : linkedCount > 0
+              ? `${linkedCount} linked`
+              : "Connect"
+        }
+        badgeClass={
+          google.status === "reconnect_required"
+            ? "amber-soft"
+            : linkedCount > 0
+              ? "teal-soft"
+              : ""
+        }
+      >
+        <div className="pill-tabs" role="tablist" aria-label="Wearables and connected apps">
+          <button type="button" role="tab" aria-selected={appTab === "wearables"} onClick={() => setAppTab("wearables")}>
+            {openWearables?.connected && <span className="tab-dot" aria-hidden="true" />}
+            Apple / Android
+          </button>
+          <button type="button" role="tab" aria-selected={appTab === "google"} onClick={() => setAppTab("google")}>
+            {google.connected && <span className="tab-dot" aria-hidden="true" />}
+            Fitbit (Google)
+          </button>
+          <button type="button" role="tab" aria-selected={appTab === "hevy"} onClick={() => setAppTab("hevy")}>
+            {hevy?.connected && <span className="tab-dot" aria-hidden="true" />}
+            Hevy
+          </button>
+          <button type="button" role="tab" aria-selected={appTab === "mfp"} onClick={() => setAppTab("mfp")}>
+            MyFitnessPal
+          </button>
+          {isOwner && garminPersonalAvailable && (
+            <button type="button" role="tab" aria-selected={appTab === "garmin"} onClick={() => setAppTab("garmin")}>
+              Garmin
+            </button>
+          )}
+        </div>
+
+        {appTab === "wearables" && (
+          <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: ".65rem", minWidth: 0 }}>
+            {!openWearables?.available && (
+              <p style={{ fontSize: ".82rem" }}>Wearable sync is unavailable right now.</p>
+            )}
+
+            {openWearables?.available && <details className="ow-guide-box">
+              <summary>Set up a Garmin watch</summary>
+              <ul className="settings-compact-bullets" style={{ marginTop: ".4rem" }}>
+                <li>Sync your watch in the Garmin Connect app first.</li>
+                <li>In Garmin Connect → <strong>More → Settings → Connected Apps</strong>, enable <strong>Apple Health</strong> or <strong>Health Connect</strong>.</li>
+                <li>Link Apple Health / Health Connect below, then sync from Open Wearables.</li>
+              </ul>
+              <div className="button-row" style={{ marginTop: ".45rem" }}>
+                <a href="https://support.garmin.com/en-GB/?faq=lK5FPB9iPF5PXFkIpFlFPA" target="_blank" rel="noreferrer">Garmin iPhone guide</a>
+                <a href="https://support.garmin.com/en-GB/?faq=JToBEy0jfe6pIygark2Ui5" target="_blank" rel="noreferrer">Garmin Android guide</a>
+              </div>
+            </details>}
+
+            {openWearables?.available && (
+              <>
+                {openWearables.owUserId && (
+                  <div style={{ display: "grid", gap: ".4rem", fontSize: ".82rem", color: "var(--muted)", minWidth: 0 }}>
+                    <div>
+                      Status: <strong style={{ color: "var(--text)" }}>{openWearables.status ?? "pending"}</strong> · Last sync:{" "}
+                      <strong style={{ color: "var(--text)" }}>{fmtRelativeSync(openWearables.lastSync)}</strong>
+                    </div>
+                    {openWearables.providers.length > 0 && (
+                      <div className="button-row">
+                        {openWearables.providers.map((p) => (
+                          <span key={p} className="pill teal-soft">
+                            {formatSourceLabel(p)}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {openWearables.lastError && (
+                      <div style={{ color: "var(--danger-fg)", overflowWrap: "anywhere" }}>
+                        Last error: {openWearables.lastError}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {!openWearables.connected && <OpenWearablesGuide
+                  openWearables={openWearables}
+                  invite={owInvite}
+                  busy={busy}
+                  onGenerateInvite={
+                    onCreateOpenWearablesInvite
+                      ? async (reset?: boolean) => {
+                          const invite = await onCreateOpenWearablesInvite(reset);
+                          if (invite) setOwInvite(invite);
+                        }
+                      : undefined
+                  }
+                  onMessage={onMessage}
+                  formatExpiry={fmtRelativeSync}
+                />}
+
+                {openWearables.owUserId && openWearables.lastError && onSyncOpenWearables && (
+                  <div className="button-row">
+                    <button type="button" className="secondary compact" disabled={busy} onClick={() => void onSyncOpenWearables(3)}>
+                      <RefreshCw size={14} /> Sync now (3d)
+                    </button>
+                    <button type="button" className="secondary compact" disabled={busy} onClick={() => void onSyncOpenWearables(14)}>
+                      Pull 14 days
+                    </button>
+                  </div>
+                )}
+
+                {openWearables.owUserId && onDisconnectOpenWearables && (
+                  <button
+                    type="button"
+                    className="danger compact"
+                    style={{ justifySelf: "start" }}
+                    disabled={busy}
+                    onClick={() => void onDisconnectOpenWearables()}
+                  >
+                    Disconnect Open Wearables
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        {appTab === "google" && (
+          <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: ".75rem", minWidth: 0 }}>
+            {google.connected && (
+              <div style={{ display: "grid", gap: ".45rem", fontSize: ".82rem", color: "var(--muted)" }}>
+                <div>
+                  {google.accountLabel && (
+                    <>
+                      Account: <strong style={{ color: "var(--text)" }}>{google.accountLabel}</strong> ·{" "}
+                    </>
+                  )}
+                  Status: <strong style={{ color: "var(--text)" }}>{google.status === "reconnect_required" ? "Reconnect needed" : google.status}</strong> · Last sync:{" "}
+                  <strong style={{ color: "var(--text)" }}>{fmtRelativeSync(google.lastSync)}</strong>
+                </div>
+                <div className="button-row">
+                  <span className="pill accent-soft">Read TDEE &amp; Steps</span>
+                  <span className={`pill ${google.canReadSleep ? "teal-soft" : "amber-soft"}`}>
+                    {google.canReadSleep ? "Read Sleep (Fitbit Air)" : "Sleep read needs reconnect"}
+                  </span>
+                  <span className={`pill ${google.canReadWeights ? "teal-soft" : ""}`}>
+                    {google.canReadWeights ? "Read Weights & Height" : "Weights read off"}
+                  </span>
+                  <span className={`pill ${google.canWriteWeights ? "teal-soft" : "amber-soft"}`}>
+                    {google.canWriteWeights ? "Write Weights" : "Write Weights needs reconnect"}
+                  </span>
+                  <span className={`pill ${google.canWriteNutrition ? "teal-soft" : "amber-soft"}`}>
+                    {google.canWriteNutrition ? "Write Meals" : "Write Meals needs reconnect"}
+                  </span>
+                </div>
+                {google.mealSync && <div aria-live="polite" role="status">
+                  <p>Meal sync: {google.mealSync.pending} queued · {google.mealSync.failed} need attention · {google.mealSync.verified ?? 0} verified in Google</p>
+                  {google.mealSync.lastVerifiedAt && <p>Last verified: {new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: settings.timezone }).format(new Date(google.mealSync.lastVerifiedAt))}</p>}
+                  {google.mealSync.lastError && google.status !== "reconnect_required" && <p style={{ color: "var(--danger-fg)" }}>{google.mealSync.lastError} Use Sync Now to retry.</p>}
+                </div>}
+                {google.status === "reconnect_required"
+                  ? <p role="status">Google sign-in expired or was revoked. Reconnect with the same account to resume sync — your saved history stays intact.</p>
+                  : google.lastError && <div style={{ color: "var(--danger-fg)" }}>Last error: {google.lastError}</div>}
+              </div>
+            )}
+
+            {!google.connected && <GoogleAccessPanel
+              google={google}
+              connectHref={twoWaySync ? "/api/integrations/google/connect?write=1" : "/api/integrations/google/connect"}
+            />}
+
+            {google.connected && (
+              <div style={{ display: "grid", gap: ".75rem" }}>
+                {google.status !== "reconnect_required" && <div className="button-row">
+                  <button
+                    type="button"
+                    className="secondary compact"
+                    disabled={busy || googleSyncPct != null}
+                    onClick={() => void onSyncGoogle(14)}
+                  >
+                    <RefreshCw size={14} className={googleSyncPct != null ? "spin" : undefined} />{" "}
+                    {googleSyncPct != null ? (
+                      <>
+                        Syncing <span className="num">{googleSyncPct}%</span>
+                      </>
+                    ) : (
+                      "Pull 14 days"
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary compact"
+                    disabled={busy || googleSyncPct != null}
+                    onClick={() => void onSyncGoogle(30)}
+                  >
+                    Pull 30 days
+                  </button>
+                  {google.canWriteNutrition && (
+                    <>
+                      <button type="button" className="secondary compact" disabled={busy} onClick={() => void onPushGoogle(14)}>
+                        <TwoWaySyncIcon size={14} /> {busy ? "Working…" : "Sync Now"}
+                      </button>
+                      <button type="button" className="secondary compact" disabled={busy} onClick={() => void onPushGoogle(0)}>
+                        Backfill all meals
+                      </button>
+                    </>
+                  )}
+                </div>}
+
+                {google.available && (
+                  <div style={{ display: "grid", gap: ".32rem" }}>
+                    <a
+                      href={
+                        missingWriteScopes || twoWaySync || google.canWriteNutrition || google.canWriteWeights
+                          ? "/api/integrations/google/connect?write=1"
+                          : "/api/integrations/google/connect"
+                      }
+                      className="success-btn wide"
+                    >
+                      <RefreshCw size={15} />
+                      {missingWriteScopes && google.status !== "reconnect_required"
+                        ? "Reconnect for sleep & 2-way permissions (keep data)"
+                        : "Reconnect Google Health (keep data)"}
+                    </a>
+                    <p className="muted" style={{ fontSize: ".74rem", margin: 0 }}>
+                      Refreshes Google sign-in &amp; scopes without deleting history.
+                    </p>
+                  </div>
+                )}
+
+                <div className="danger-zone-box" role="region" aria-label="Remove Google Health connection">
+                  <div className="danger-zone-head">
+                    <AlertTriangle size={15} aria-hidden="true" />
+                    <span>Danger zone</span>
+                  </div>
+                  <p className="danger-zone-copy">
+                    Removes your Google link and deletes all synced Google calories, sleep, vitals, HR samples, and workouts.
+                  </p>
+                  <button
+                    type="button"
+                    className="danger wide"
+                    style={{ marginTop: 0 }}
+                    disabled={busy}
+                    onClick={() => void onDisconnectGoogle()}
+                  >
+                    Remove connection &amp; delete all Google Health data
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <form onSubmit={submitHealthFileImport} style={{ borderTop: "1px solid var(--border)", paddingTop: ".85rem" }}>
+              <div>
+                <h3>Import Saved Export (Google / Takeout / Fitbit)</h3>
+                <p className="search-hint">Upload or paste JSON/CSV — synced weights won’t overwrite manual scale entries.</p>
+              </div>
+              <label className="drop-zone">
+                <span style={{ display: "inline-flex", alignItems: "center", gap: ".4rem" }}>
+                  <Upload size={15} /> {importFileName ? `Selected: ${importFileName}` : "Choose saved .json or .csv file"}
+                </span>
+                <input type="file" accept=".json,.csv,application/json,text/csv" onChange={(e) => void handleFileSelect(e)} />
+              </label>
+              <label>
+                Or paste JSON / CSV payload
+                <textarea
+                  rows={3}
+                  value={importText}
+                  onChange={(e) => setImportText(e.target.value)}
+                  placeholder="Date,Calories Burned,Active Calories,Steps,Weight kg"
+                />
+              </label>
+              <Button variant="secondary" disabled={busy} type="submit">Import saved health data</Button>
+            </form>
+          </div>
+        )}
+
+        {appTab === "hevy" && (
+          <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: ".65rem", minWidth: 0 }}>
+            <div className="muted" style={{ fontSize: ".82rem" }}>
+              {hevy?.accountLabel && (
+                <>
+                  Account: <strong style={{ color: "var(--text)" }}>{hevy.accountLabel}</strong> ·{" "}
+                </>
+              )}
+              Workouts stored: <strong style={{ color: "var(--text)" }}>{hevy?.workoutCount ?? 0}</strong>
+              {hevy?.lastSync && (
+                <>
+                  {" "}· Last sync: <strong style={{ color: "var(--text)" }}>{fmtRelativeSync(hevy.lastSync)}</strong>
+                </>
+              )}
+              {hevy?.lastError && (
+                <div style={{ color: "var(--danger-fg)", marginTop: ".25rem" }}>Last error: {hevy.lastError}</div>
+              )}
+            </div>
+
+            <div className="button-row">
+              {hevy?.oauthAvailable && !hevy.connected && (
+                <a className="unlock-btn" href="/api/integrations/hevy/connect">
+                  Connect Hevy OAuth
+                </a>
+              )}
+              {hevy?.connected && onSyncHevy && (
+                <button type="button" className="secondary compact" disabled={busy} onClick={() => void onSyncHevy()}>
+                  <RefreshCw size={14} /> Sync Hevy
+                </button>
+              )}
+              {hevy?.connected && onDisconnectHevy && (
+                <button type="button" className="danger compact" disabled={busy} onClick={() => void onDisconnectHevy()}>
+                  Disconnect Hevy
+                </button>
+              )}
+            </div>
+
+            {onImportHevy && (
+              <div style={{ display: "grid", gap: ".55rem", borderTop: "1px solid var(--border)", paddingTop: ".75rem" }}>
+                <strong style={{ fontSize: ".84rem" }}>Import Hevy CSV or JSON export (works on Hevy Free)</strong>
+                <input
+                  type="file"
+                  accept=".csv,.json,text/csv,application/json"
+                  onChange={async (e: ChangeEvent<HTMLInputElement>) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    const text = await file.text();
+                    setHevyRawText(text);
+                    await onImportHevy(text);
+                    e.target.value = "";
+                  }}
+                />
+                <textarea
+                  rows={3}
+                  placeholder="Or paste Hevy CSV / JSON export here…"
+                  value={hevyRawText}
+                  onChange={(e) => setHevyRawText(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="secondary compact"
+                  disabled={busy || !hevyRawText.trim()}
+                  onClick={async () => {
+                    const ok = await onImportHevy(hevyRawText);
+                    if (ok) setHevyRawText("");
+                  }}
+                >
+                  <Upload size={14} /> Import pasted Hevy data
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {appTab === "mfp" && (
+          <form onSubmit={async (event) => {
+            event.preventDefault();
+            const form = event.currentTarget;
+            const file = new FormData(form).get("nutritionCsv");
+            if (!(file instanceof File) || !file.size || file.size > 500_000) {
+              onMessage("Choose a Nutrition CSV file under 500 KB.");
+              return;
+            }
+            try {
+              if (await onNutritionAction({ action: "import-myfitnesspal", rawText: await file.text() }, "MyFitnessPal import complete.")) form.reset();
+            } catch {
+              onMessage("Could not read the Nutrition CSV.");
+            }
+          }}>
+            <ul className="settings-compact-bullets">
+              <li>Export <strong>Nutrition CSV</strong> from MyFitnessPal Premium (More/Reports → Export).</li>
+              <li>Upload the CSV below — existing logged dates stay untouched.</li>
+            </ul>
+            <label className="drop-zone">
+              <span>Choose Nutrition CSV</span>
+              <input type="file" name="nutritionCsv" accept=".csv,text/csv" required />
+            </label>
+            <div className="button-row">
+              <Button variant="secondary" disabled={busy} type="submit">Import meal summaries</Button>
+              <a href="https://support.myfitnesspal.com/hc/en-us/articles/360032273352" target="_blank" rel="noreferrer">Export instructions</a>
+            </div>
+          </form>
+        )}
+
+        {appTab === "garmin" && isOwner && garminPersonalAvailable && (
+          <div style={{ display: "grid", gap: ".65rem" }}>
+            <ul className="settings-compact-bullets">
+              <li>Pulls the last 14 days of Garmin workouts, activity, and sleep.</li>
+              <li>Use Wearable Auto-Sync to show these metrics and pick your primary watch in Data Sources.</li>
+            </ul>
+            <div className="button-row">
+              <Button variant="secondary" disabled={busy} type="button" onClick={() => void onNutritionAction({ action: "sync-garmin-personal" }, "No Garmin records found in the last 14 days.")}>Sync Garmin Personal</Button>
+              <a href="https://developer.garmin.com/gc-developer-program/personal/personal-faq/" target="_blank" rel="noreferrer">Get a Personal API key</a>
+            </div>
           </div>
         )}
       </SettingsDropdown>
 
-      <SettingsDropdown title="Sleep goal" subtitle="Personal goal with dated history; used for sleep estimates" badge="Sleep">
-        <form onSubmit={(event) => {
-          event.preventDefault();
-          const minutes = Math.round(Number(sleepGoalHours) * 60);
-          if (!Number.isFinite(minutes) || minutes < 240 || minutes > 720 || !sleepGoalFrom) {
-            onMessage("Enter a sleep goal from 4 to 12 hours and an effective date.");
-            return;
-          }
-          void onNutritionAction({ action: "preferences", data: { sleepGoalMinutes: minutes, sleepGoalEffectiveFrom: sleepGoalFrom } }, "Sleep goal saved.");
-        }}>
-          <div className="input-grid">
-            <label>Sleep goal (hours)<input type="number" min="4" max="12" step="0.25" inputMode="decimal" value={sleepGoalHours} onChange={(event) => setSleepGoalHours(event.target.value)} required /></label>
-            <label>Effective from<input type="date" value={sleepGoalFrom} onChange={(event) => setSleepGoalFrom(event.target.value)} required /></label>
-          </div>
-          <p className="metric-provenance">A personal planning goal, not a measured sleep requirement. Changes apply from the selected date and preserve earlier goals.</p>
-          <Button type="submit" disabled={busy}>Save sleep goal</Button>
-        </form>
-        {(settings.sleepGoals?.length ?? 0) > 0 && <div>{settings.sleepGoals?.map((goal) => <div className="list-item" key={goal.effectiveFrom}><span>From {goal.effectiveFrom}</span><strong>{Number((goal.goalMinutes / 60).toFixed(2))}h</strong></div>)}</div>}
-      </SettingsDropdown>
-
-      {/* Manual Daily Expenditure (TDEE) — promoted clearly ABOVE source selector & Google Health */}
-      <SettingsDropdown
-        title="Manual Daily Expenditure (TDEE)"
-        subtitle="Enter estimated total daily burn (TDEE) for any day without Fitbit"
-        badge="Manual TDEE"
-      >
-        <form onSubmit={submitManualEnergy}>
-          <div className="input-grid">
-            <label>Date<input type="date" value={manualDay} onChange={(e) => e.target.value && setManualDay(e.target.value)} /></label>
-            <label>Total TDEE (kcal)<input inputMode="decimal" value={manualTotal} onChange={(e) => setManualTotal(e.target.value)} placeholder="e.g. 2350" /></label>
-            <label>Weight (kg, optional)<input inputMode="decimal" value={manualWeight} onChange={(e) => setManualWeight(e.target.value)} placeholder="e.g. 74.2" /></label>
-          </div>
-          <details style={{ margin: ".55rem 0 .75rem" }}>
-            <summary>Optional active burn &amp; steps</summary>
-            <div className="input-grid" style={{ marginTop: ".5rem" }}>
-              <label>Active burn (kcal, optional)<input inputMode="decimal" value={manualActive} onChange={(e) => setManualActive(e.target.value)} placeholder="e.g. 480" /></label>
-              <label>Steps (optional)<input inputMode="numeric" value={manualSteps} onChange={(e) => setManualSteps(e.target.value)} placeholder="e.g. 9200" /></label>
-            </div>
-          </details>
-          <Button variant="secondary" disabled={busy} type="submit">Save manual expenditure</Button>
-        </form>
-      </SettingsDropdown>
-
-      <button type="button" className="card card-interactive split-row" onClick={(event) => { event.currentTarget.closest(".silk-overlay")?.scrollTo({ top: 0 }); setDataSourcesOpen(true); }}>
-        <strong>Data Sources</strong><ChevronRight size={17} aria-hidden="true" />
+      <button type="button" className="settings-row-btn" onClick={(event) => { event.currentTarget.closest(".silk-overlay")?.scrollTo({ top: 0 }); setDataSourcesOpen(true); }}>
+        <span className="settings-row-lead">
+          <span className="settings-row-icon tone-teal" aria-hidden="true"><Layers size={15} /></span>
+          <span>Data Sources</span>
+        </span>
+        <span className="settings-accordion-right">
+          <ChevronRight size={16} className="settings-accordion-chevron" aria-hidden="true" />
+        </span>
       </button>
 
       {/* Expenditure Source, Multi-Wearable Priority & Timezone */}
       <SettingsDropdown
-        title="Wearable Priority, Auto-Sync & Timezone"
-        subtitle="Configure live wearable mode, multi-watch priority & background refresh"
-        badge={trackingMode === "fitbit" ? "Wearable auto-sync" : "Manual mode"}
+        title="Sync, Timezone & Step Window"
+        icon={<SlidersHorizontal size={15} />}
+        iconTone="teal"
+        badge={trackingMode === "fitbit" ? (stepDayMode === "sleep" ? "Auto · Sleep steps" : "Auto-sync") : "Manual"}
         badgeClass={trackingMode === "fitbit" ? "teal-soft" : "accent-soft"}
       >
         <form onSubmit={submitPreferences} style={{ display: "grid", gap: ".75rem", minWidth: 0 }}>
@@ -592,7 +1224,7 @@ export function SettingsView({
           </div>
           {stepDayMode === "sleep" && (
             <p className="search-hint" style={{ margin: 0 }}>
-              Steps walked after midnight before you fall asleep (or up to 4:00 AM if no sleep is recorded) count toward the previous day.
+              Steps walked after midnight before you fall asleep (or up to 4:00 AM if no sleep recorded) count toward the previous day.
             </p>
           )}
           <label className="check-row">
@@ -615,567 +1247,46 @@ export function SettingsView({
           )}
           <details style={{ minWidth: 0 }}>
             <summary style={{ fontSize: ".82rem", fontWeight: 600, cursor: "pointer" }}>
-              Wearing two watches? (Dual-wear &amp; swap guide)
+              Wearing two watches?
             </summary>
-            <p style={{ fontSize: ".78rem", color: "var(--muted)", marginTop: ".4rem" }}>
-              <strong>Swapping watches</strong> (e.g. taking off Fitbit Air and wearing Apple Watch for runs/gym) fills in missing
-              workouts &amp; HR cleanly. <strong>Wearing both simultaneously</strong> is deduplicated automatically (within 10 min / 50%
-              overlap) using your Primary Workout watch above so TRIMP strain and steps never double-count. Keep{" "}
-              <strong>one consistent sleep watch</strong> overnight so your 28-day HRV/RHR readiness baseline stays comparable.
-            </p>
+            <ul className="settings-compact-bullets" style={{ marginTop: ".4rem" }}>
+              <li><strong>Swap watches:</strong> fills in workouts &amp; HR seamlessly.</li>
+              <li><strong>Wear both at once:</strong> overlaps dedupe automatically using your Primary Workout watch so steps &amp; strain don’t double-count.</li>
+              <li><strong>Sleep:</strong> wear the same sleep watch overnight for a consistent 28-day HRV/RHR baseline.</li>
+            </ul>
           </details>
           <Button variant="secondary" disabled={busy} type="submit">Save preferences</Button>
         </form>
       </SettingsDropdown>
+      </SettingsGroup>
 
-      {/* Apple Watch, Android Health Connect & Wearables */}
-      <SettingsDropdown
-        id="open-wearables-settings"
-        title="Wearables"
-        subtitle="Apple Health, Android and other wearables"
-        badge={
-          openWearables?.connected
-            ? `Connected · ${openWearables.providers.length ? openWearables.providers.map(formatSourceLabel).join(", ") : "Active"}`
-            : openWearables?.owUserId
-              ? "Waiting for app link"
-              : openWearables?.available
-                ? "Ready to link"
-                : "Unavailable"
-        }
-        badgeClass={openWearables?.connected ? "teal-soft" : openWearables?.owUserId ? "amber-soft" : ""}
-      >
-        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: ".65rem", minWidth: 0 }}>
-          {!openWearables?.available && (
-            <p style={{ fontSize: ".82rem" }}>
-              Wearable sync is unavailable right now.
-            </p>
-          )}
-
-          {openWearables?.available && <details className="ow-guide-box">
-            <summary>Set up a Garmin watch</summary>
-            <ol className="ow-steps-list">
-              <li>Sync your watch in the Garmin Connect app.</li>
-              <li>In Garmin Connect, open <strong>More → Settings → Connected Apps</strong>. Enable <strong>Apple Health</strong> on iPhone, or <strong>Health Connect</strong> on Android if available.</li>
-              <li>Choose Apple Health or Health Connect in the FitnessTrackr setup guide, then sync from the Open Wearables app.</li>
-            </ol>
-            <div className="button-row">
-              <a href="https://support.garmin.com/en-GB/?faq=lK5FPB9iPF5PXFkIpFlFPA" target="_blank" rel="noreferrer">Garmin guide for iPhone</a>
-              <a href="https://support.garmin.com/en-GB/?faq=JToBEy0jfe6pIygark2Ui5" target="_blank" rel="noreferrer">Garmin guide for Android</a>
-            </div>
-          </details>}
-
-          {openWearables?.available && (
-            <>
-              {openWearables.owUserId && (
-                <div style={{ display: "grid", gap: ".4rem", fontSize: ".82rem", color: "var(--muted)", minWidth: 0 }}>
-                  <div>
-                    Status: <strong style={{ color: "var(--text)" }}>{openWearables.status ?? "pending"}</strong> · Last sync:{" "}
-                    <strong style={{ color: "var(--text)" }}>{fmtRelativeSync(openWearables.lastSync)}</strong>
-                  </div>
-                  {openWearables.providers.length > 0 && (
-                    <div className="button-row">
-                      {openWearables.providers.map((p) => (
-                        <span key={p} className="pill teal-soft">
-                          {formatSourceLabel(p)}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  {openWearables.lastError && (
-                    <div style={{ color: "var(--danger-fg)", overflowWrap: "anywhere" }}>
-                      Last error: {openWearables.lastError}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {!openWearables.connected && <OpenWearablesGuide
-                openWearables={openWearables}
-                invite={owInvite}
-                busy={busy}
-                onGenerateInvite={
-                  onCreateOpenWearablesInvite
-                    ? async (reset?: boolean) => {
-                        const invite = await onCreateOpenWearablesInvite(reset);
-                        if (invite) setOwInvite(invite);
-                      }
-                    : undefined
-                }
-                onMessage={onMessage}
-                formatExpiry={fmtRelativeSync}
-              />}
-
-              {openWearables.owUserId && openWearables.lastError && onSyncOpenWearables && (
-                <div className="button-row">
-                  <button type="button" className="secondary compact" disabled={busy} onClick={() => void onSyncOpenWearables(3)}>
-                    <RefreshCw size={14} /> Sync now (3d)
-                  </button>
-                  <button type="button" className="secondary compact" disabled={busy} onClick={() => void onSyncOpenWearables(14)}>
-                    Pull 14 days
-                  </button>
-                </div>
-              )}
-
-              {openWearables.owUserId && onDisconnectOpenWearables && (
-                <button
-                  type="button"
-                  className="danger compact"
-                  style={{ justifySelf: "start" }}
-                  disabled={busy}
-                  onClick={() => void onDisconnectOpenWearables()}
-                >
-                  Disconnect Open Wearables
-                </button>
-              )}
-            </>
-          )}
-        </div>
-      </SettingsDropdown>
-
-      {/* Google Health / Fitbit Air Two-Way Integration & Saved File Importer */}
-      <SettingsDropdown
-        title="Google Health (Fitbit Air)"
-        detailsRef={googlePanel}
-        defaultOpen={openGoogle}
-        subtitle="Activity, sleep, recovery and health data"
-        badge={google.status === "reconnect_required" ? "Reconnect needed"
-          : google.connected ? trackingMode === "fitbit" ? "Connected · Active" : "Connected · Manual mode"
-            : !google.available || google.access?.mode === "disabled" ? "Unavailable"
-              : google.access?.status === "approved" || google.access?.mode === "public" ? "Ready to connect"
-                : google.access?.status === "pending" ? "Request pending" : "Invite-only"}
-        badgeClass={google.status === "reconnect_required" ? "amber-soft" :
-          google.connected ? (trackingMode === "fitbit" ? "teal-soft" : "amber-soft") : ""}
-      >
-        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: ".65rem", minWidth: 0 }}>
-          {google.connected && (
-            <div style={{ display: "grid", gap: ".45rem", fontSize: ".82rem", color: "var(--muted)" }}>
-              <div>
-                {google.accountLabel && (
-                  <>
-                    Account: <strong style={{ color: "var(--text)" }}>{google.accountLabel}</strong> ·{" "}
-                  </>
-                )}
-                Status: <strong style={{ color: "var(--text)" }}>{google.status === "reconnect_required" ? "Reconnect needed" : google.status}</strong> · Last sync:{" "}
-                <strong style={{ color: "var(--text)" }}>{fmtRelativeSync(google.lastSync)}</strong>
-              </div>
-              <div className="button-row">
-                <span className="pill accent-soft">Read TDEE &amp; Steps</span>
-                <span className={`pill ${google.canReadSleep ? "teal-soft" : "amber-soft"}`}>
-                  {google.canReadSleep ? "Read Sleep (Fitbit Air)" : "Sleep read needs reconnect"}
-                </span>
-                <span className={`pill ${google.canReadWeights ? "teal-soft" : ""}`}>
-                  {google.canReadWeights ? "Read Weights & Height" : "Weights read off"}
-                </span>
-                <span className={`pill ${google.canWriteWeights ? "teal-soft" : "amber-soft"}`}>
-                  {google.canWriteWeights ? "Write Weights" : "Write Weights needs reconnect"}
-                </span>
-                <span className={`pill ${google.canWriteNutrition ? "teal-soft" : "amber-soft"}`}>
-                  {google.canWriteNutrition ? "Write Meals" : "Write Meals needs reconnect"}
-                </span>
-              </div>
-              {google.mealSync && <div aria-live="polite" role="status">
-                <p>Meal sync: {google.mealSync.pending} queued · {google.mealSync.failed} need attention · {google.mealSync.verified ?? 0} verified in Google</p>
-                {google.mealSync.lastVerifiedAt && <p>Last verified: {new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: settings.timezone }).format(new Date(google.mealSync.lastVerifiedAt))}</p>}
-                {google.mealSync.lastError && google.status !== "reconnect_required" && <p style={{ color: "var(--danger-fg)" }}>{google.mealSync.lastError} Use Sync Now to retry.</p>}
-              </div>}
-              {google.status === "reconnect_required"
-                ? <p role="status">Google sign-in has expired or was revoked. Reconnect with the same account to resume sync. Your synced history is still here.</p>
-                : google.lastError && <div style={{ color: "var(--danger-fg)" }}>Last error: {google.lastError}</div>}
-            </div>
-          )}
-
-          {!google.connected && <GoogleAccessPanel
-            google={google}
-            connectHref={twoWaySync ? "/api/integrations/google/connect?write=1" : "/api/integrations/google/connect"}
-          />}
-
-          {google.connected && (
-            <div style={{ display: "grid", gap: ".75rem" }}>
-              {google.status !== "reconnect_required" && <div className="button-row">
-                <button
-                  type="button"
-                  className="secondary compact"
-                  disabled={busy || googleSyncPct != null}
-                  onClick={() => void onSyncGoogle(14)}
-                >
-                  <RefreshCw size={14} className={googleSyncPct != null ? "spin" : undefined} />{" "}
-                  {googleSyncPct != null ? (
-                    <>
-                      Syncing <span className="num">{googleSyncPct}%</span>
-                    </>
-                  ) : (
-                    "Pull 14 days"
-                  )}
-                </button>
-                <button
-                  type="button"
-                  className="secondary compact"
-                  disabled={busy || googleSyncPct != null}
-                  onClick={() => void onSyncGoogle(30)}
-                >
-                  Pull 30 days
-                </button>
-                {google.canWriteNutrition && (
-                  <>
-                    <button type="button" className="secondary compact" disabled={busy} onClick={() => void onPushGoogle(14)}>
-                      <TwoWaySyncIcon size={14} /> {busy ? "Working…" : "Sync Now"}
-                    </button>
-                    <button type="button" className="secondary compact" disabled={busy} onClick={() => void onPushGoogle(0)}>
-                      Backfill all meals
-                    </button>
-                  </>
-                )}
-              </div>}
-
-              {google.available && (
-                <div style={{ display: "grid", gap: ".32rem" }}>
-                  <a
-                    href={
-                      missingWriteScopes || twoWaySync || google.canWriteNutrition || google.canWriteWeights
-                        ? "/api/integrations/google/connect?write=1"
-                        : "/api/integrations/google/connect"
-                    }
-                    className="success-btn wide"
-                  >
-                    <RefreshCw size={15} />
-                    {missingWriteScopes && google.status !== "reconnect_required"
-                      ? "Reconnect for sleep & 2-way permissions (keep data)"
-                      : "Reconnect Google Health (keep data)"}
-                  </a>
-                  <p className="muted" style={{ fontSize: ".74rem", margin: 0 }}>
-                    Refreshes your Google sign-in and scopes without deleting synced history.
-                  </p>
-                </div>
-              )}
-
-              <div className="danger-zone-box" role="region" aria-label="Remove Google Health connection">
-                <div className="danger-zone-head">
-                  <AlertTriangle size={15} aria-hidden="true" />
-                  <span>Danger zone</span>
-                </div>
-                <p className="danger-zone-copy">
-                  Warning: Removing your connection deletes all synced Google Health calories, sleep, recovery vitals,
-                  heart-rate samples, and workouts from FitnessTrackr.
-                </p>
-                <button
-                  type="button"
-                  className="danger wide"
-                  style={{ marginTop: 0 }}
-                  disabled={busy}
-                  onClick={() => void onDisconnectGoogle()}
-                >
-                  Remove connection &amp; delete all Google Health data
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Saved Google Health / Google Takeout / Fitbit Export Importer */}
-        <form onSubmit={submitHealthFileImport} style={{ borderTop: "1px solid var(--border)", paddingTop: ".9rem" }}>
-          <div>
-            <h3>Import Saved Health Data (Google Health / Takeout / Fitbit)</h3>
-            <p style={{ fontSize: ".79rem" }}>
-              Upload or paste saved JSON or CSV exports. Weights sync into Measurements &amp; Trends without overwriting manual scale entries.
-            </p>
-          </div>
-          <label className="drop-zone">
-            <span style={{ display: "inline-flex", alignItems: "center", gap: ".4rem" }}>
-              <Upload size={15} /> {importFileName ? `Selected: ${importFileName}` : "Choose saved .json or .csv file"}
-            </span>
-            <input type="file" accept=".json,.csv,application/json,text/csv" onChange={(e) => void handleFileSelect(e)} />
-          </label>
-          <label>
-            Or paste JSON / CSV payload
-            <textarea
-              rows={3}
-              value={importText}
-              onChange={(e) => setImportText(e.target.value)}
-              placeholder='Date,Calories Burned,Active Calories,Steps,Weight kg'
-            />
-          </label>
-          <Button variant="secondary" disabled={busy} type="submit">Import saved health data</Button>
-        </form>
-      </SettingsDropdown>
-
-      {isOwner && garminPersonalAvailable && <SettingsDropdown id="garmin-personal-settings" title="Garmin Personal" subtitle="Sync directly from your Garmin account">
-        <p>Sync the last 14 days of workouts, activity and sleep from your Garmin account.</p>
-        <p>Use Live Wearables mode to show these metrics. If your watch also sends data to Apple Health or Garmin through Open Wearables, choose your primary route in Data Sources.</p>
-        <div className="button-row">
-          <Button variant="secondary" disabled={busy} type="button" onClick={() => void onNutritionAction({ action: "sync-garmin-personal" }, "No Garmin records found in the last 14 days.")}>Sync Garmin Personal</Button>
-          <a href="https://developer.garmin.com/gc-developer-program/personal/personal-faq/" target="_blank" rel="noreferrer">Get a Personal API key</a>
-        </div>
-      </SettingsDropdown>}
-
-      <SettingsDropdown id="myfitnesspal-settings" title="MyFitnessPal" subtitle="Import meal summaries from your nutrition history">
-        <form onSubmit={async (event) => {
-          event.preventDefault();
-          const form = event.currentTarget;
-          const file = new FormData(form).get("nutritionCsv");
-          if (!(file instanceof File) || !file.size || file.size > 500_000) {
-            onMessage("Choose a Nutrition CSV file under 500 KB.");
-            return;
-          }
-          try {
-            if (await onNutritionAction({ action: "import-myfitnesspal", rawText: await file.text() }, "MyFitnessPal import complete.")) form.reset();
-          } catch {
-            onMessage("Could not read the Nutrition CSV.");
-          }
-        }}>
-          <ol className="ow-steps-list">
-            <li>In MyFitnessPal Premium or Premium+, open <strong>Nutrition → Export</strong> from the More or Profile menu. On the website, use <strong>Reports → Export</strong>.</li>
-            <li>Choose a date range and request the export. Open the ZIP from your email and find the <strong>Nutrition</strong> CSV.</li>
-            <li>Choose that CSV below, then tap <strong>Import meal summaries</strong>.</li>
-          </ol>
-          <p>The export contains meal totals. Dates with other diary entries are skipped. Meals without a time use standard meal times.</p>
-          <label className="drop-zone">
-            <span>Choose Nutrition CSV</span>
-            <input type="file" name="nutritionCsv" accept=".csv,text/csv" required />
-          </label>
-          <div className="button-row">
-            <Button variant="secondary" disabled={busy} type="submit">Import meal summaries</Button>
-            <a href="https://support.myfitnesspal.com/hc/en-us/articles/360032273352" target="_blank" rel="noreferrer">Export instructions</a>
-          </div>
-        </form>
-      </SettingsDropdown>
-
-      {/* Hevy Strength Training Integration */}
-      <SettingsDropdown
-        id="hevy-settings"
-        title="Hevy Strength Integration"
-        subtitle="Syncs resistance workouts, sets, reps, weights & RPE and pairs with wearable HR"
-        badge={
-          hevy?.connected
-            ? hevy.accountLabel
-              ? `Connected · ${hevy.accountLabel}`
-              : "Connected"
-            : hevy?.oauthAvailable
-              ? (hevy.workoutCount > 0 ? "Not connected" : "Ready to link")
-              : "CSV / JSON Import"
-        }
-        badgeClass={hevy?.connected ? "teal-soft" : ""}
-      >
-        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: ".65rem", minWidth: 0 }}>
-          <div className="muted" style={{ fontSize: ".82rem" }}>
-            {hevy?.accountLabel && (
-              <>
-                Account: <strong style={{ color: "var(--text)" }}>{hevy.accountLabel}</strong> ·{" "}
-              </>
-            )}
-            Workouts stored: <strong style={{ color: "var(--text)" }}>{hevy?.workoutCount ?? 0}</strong>
-            {hevy?.lastSync && (
-              <>
-                {" "}· Last sync: <strong style={{ color: "var(--text)" }}>{fmtRelativeSync(hevy.lastSync)}</strong>
-              </>
-            )}
-            {hevy?.lastError && (
-              <div style={{ color: "var(--danger-fg)", marginTop: ".25rem" }}>Last error: {hevy.lastError}</div>
-            )}
-          </div>
-
-          <div className="button-row">
-            {hevy?.oauthAvailable && !hevy.connected && (
-              <a className="unlock-btn" href="/api/integrations/hevy/connect">
-                Connect Hevy OAuth
-              </a>
-            )}
-            {hevy?.connected && onSyncHevy && (
-              <button type="button" className="secondary compact" disabled={busy} onClick={() => void onSyncHevy()}>
-                <RefreshCw size={14} /> Sync Hevy
-              </button>
-            )}
-            {hevy?.connected && onDisconnectHevy && (
-              <button type="button" className="danger compact" disabled={busy} onClick={() => void onDisconnectHevy()}>
-                Disconnect Hevy
-              </button>
-            )}
-          </div>
-
-          {onImportHevy && (
-            <div style={{ display: "grid", gap: ".55rem", borderTop: "1px solid var(--border)", paddingTop: ".75rem" }}>
-              <strong style={{ fontSize: ".84rem" }}>Import Hevy CSV or JSON export (works on Hevy Free)</strong>
-              <input
-                type="file"
-                accept=".csv,.json,text/csv,application/json"
-                onChange={async (e: ChangeEvent<HTMLInputElement>) => {
-                  const file = e.target.files?.[0];
-                  if (!file) return;
-                  const text = await file.text();
-                  setHevyRawText(text);
-                  await onImportHevy(text);
-                  e.target.value = "";
-                }}
-              />
-              <textarea
-                rows={3}
-                placeholder="Or paste Hevy CSV / JSON export here…"
-                value={hevyRawText}
-                onChange={(e) => setHevyRawText(e.target.value)}
-              />
-              <button
-                type="button"
-                className="secondary compact"
-                disabled={busy || !hevyRawText.trim()}
-                onClick={async () => {
-                  const ok = await onImportHevy(hevyRawText);
-                  if (ok) setHevyRawText("");
-                }}
-              >
-                <Upload size={14} /> Import pasted Hevy data
-              </button>
-            </div>
-          )}
-        </div>
-      </SettingsDropdown>
-
-      {/* Training & Strain -> Walking Contribution & HR Zones */}
-      <SettingsDropdown
-        id="strain-walking-settings"
-        title="Training & Strain · Walking Contribution"
-        subtitle="Set your daily step goal, walking contribution and heart rate zones"
-        badge={walkingEnabled ? "Walking enabled" : "Walking off"}
-        badgeClass={walkingEnabled ? "teal-soft" : ""}
-        defaultOpen={openStepGoal}
-      >
-        <form
-          style={{ display: "grid", gap: ".75rem" }}
-          onSubmit={async (e: FormEvent) => {
-            e.preventDefault();
-            if (!onSaveStrainSettings) return;
-            await onSaveStrainSettings({
-              walkingEnabled,
-              walkingStepThreshold: Number(walkingStepThreshold),
-              walkingSensitivity,
-              walkingMaxPoints: Math.max(0, Math.min(15, Number(walkingMaxPoints) || 5)),
-              maxHrBpm: maxHrBpm.trim() ? Number(maxHrBpm) : null,
-              age: hrAge.trim() ? Number(hrAge) : null,
-            });
-          }}
-        >
-          <label className="check-row" style={{ display: "flex", alignItems: "center", gap: ".5rem" }}>
-            <input
-              type="checkbox"
-              checked={walkingEnabled}
-              onChange={(e) => setWalkingEnabled(e.target.checked)}
-            />
-            <span>Include eligible non-workout walking in Overall Strain</span>
-          </label>
-
-          <div className="field-grid">
-            <label>
-              Daily step goal ({Number(walkingStepThreshold || 0).toLocaleString("en-GB")} steps)
-              <input
-                type="range"
-                min={0}
-                max={25000}
-                step={500}
-                value={walkingStepThreshold}
-                onChange={(e) => setWalkingStepThreshold(e.target.value)}
-              />
-              <input
-                ref={stepGoalInput}
-                type="number"
-                min={0}
-                max={25000}
-                step={1}
-                required
-                value={walkingStepThreshold}
-                onChange={(e) => setWalkingStepThreshold(e.target.value)}
-                aria-label="Daily step goal"
-                aria-describedby="step-goal-help"
-              />
-            </label>
-
-            <label>
-              Walking Sensitivity
-              <select
-                value={walkingSensitivity}
-                onChange={(e) => setWalkingSensitivity(e.target.value as "low" | "normal" | "high")}
-              >
-                <option value="low">Low</option>
-                <option value="normal">Normal (Default)</option>
-                <option value="high">High</option>
-              </select>
-            </label>
-
-            <label>
-              Max Walking Points Cap (0–15)
-              <input
-                type="number"
-                min={0}
-                max={15}
-                step={0.5}
-                value={walkingMaxPoints}
-                onChange={(e) => setWalkingMaxPoints(e.target.value)}
-              />
-            </label>
-
-            <label>
-              Known Max HR (bpm, optional)
-              <input
-                type="number"
-                min={120}
-                max={230}
-                placeholder="e.g. 192"
-                value={maxHrBpm}
-                onChange={(e) => setMaxHrBpm(e.target.value)}
-              />
-            </label>
-
-            <label>
-              Age (for HR zone estimate if Max HR unset)
-              <input
-                type="number"
-                min={13}
-                max={100}
-                placeholder="e.g. 28"
-                value={hrAge}
-                onChange={(e) => setHrAge(e.target.value)}
-              />
-            </label>
-          </div>
-
-          <p id="step-goal-help" className="muted" style={{ fontSize: ".78rem", margin: 0 }}>
-            Days up to {STEP_GOAL_TOLERANCE_PERCENT}% below your step goal still count as green in the Consistency Calendar.
-          </p>
-          <p className="muted" style={{ fontSize: ".78rem", margin: 0 }}>
-            Only non-workout steps above your daily threshold contribute (capped at {walkingMaxPoints || 5} pts). Steps recorded during logged workouts are excluded when interval data is available so exercise is never double-counted. If Max HR is blank, zones use an{" "}
-            <strong>Age-based estimate (220 − age)</strong> or a 190 bpm default.
-          </p>
-
-          <div className="button-row">
-            <Button type="submit" disabled={busy || !onSaveStrainSettings}>
-              Save strain &amp; walking settings
-            </Button>
-          </div>
-        </form>
-      </SettingsDropdown>
-
+      <SettingsGroup label="AI & Alerts">
       {/* Meal & Weigh-in Reminders */}
       <SettingsDropdown
         detailsRef={notifications}
         defaultOpen={openNotifications}
-        title="Reminders & Notifications"
-        subtitle="Meal reminders and daily streaks"
-        badge="Push alerts"
+        title="Reminders & Streaks"
+        icon={<Bell size={15} />}
+        iconTone="amber"
+        badge="Push"
       >
         <ReminderSettings />
       </SettingsDropdown>
 
       {/* Private MCP / AI Assistants (LLMs) */}
       <SettingsDropdown
-        title="AI Assistants · LLMs (MCP)"
-        subtitle="Connect ChatGPT, Meta Muse, or compatible OAuth 2.1 MCP assistants"
-        badge={mcpEnabled ? "Enabled" : "Disabled"}
+        title="AI Assistants (LLMs)"
+        icon={<Sparkles size={15} />}
+        iconTone="accent"
+        badge={mcpEnabled ? "Enabled" : "Off"}
         badgeClass={mcpEnabled ? "accent-soft" : ""}
       >
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: ".65rem", minWidth: 0 }}>
-          <div className="button-row" role="tablist" aria-label="Choose AI assistant">
+          <div className="pill-tabs" role="tablist" aria-label="Choose AI assistant">
             <button
               type="button"
               role="tab"
               aria-selected={selectedLlm === "chatgpt"}
-              className={selectedLlm === "chatgpt" ? "compact" : "secondary compact"}
               onClick={() => setSelectedLlm("chatgpt")}
             >
               ChatGPT
@@ -1183,91 +1294,138 @@ export function SettingsView({
             <button
               type="button"
               role="tab"
+              aria-selected={selectedLlm === "claude"}
+              onClick={() => setSelectedLlm("claude")}
+            >
+              Claude
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={selectedLlm === "gemini"}
+              onClick={() => setSelectedLlm("gemini")}
+            >
+              Gemini
+            </button>
+            <button
+              type="button"
+              role="tab"
               aria-selected={selectedLlm === "muse"}
-              className={selectedLlm === "muse" ? "compact" : "secondary compact"}
               onClick={() => setSelectedLlm("muse")}
             >
               Meta Muse
             </button>
           </div>
-          <div className="mono-box">{mcpUrl}</div>
+          <div className="mono-copy-row">
+            <div className="mono-box">{mcpUrl}</div>
+            <CopyButton
+              text={mcpUrl}
+              label="Copy URL"
+              onCopied={() => onMessage("MCP URL copied.")}
+              onError={() => onMessage("Copy was blocked. Select the MCP URL above and copy it.")}
+            />
+          </div>
           {selectedLlm === "chatgpt" ? (
-            <details style={{ minWidth: 0 }}>
-              <summary>Connect on ChatGPT web first, then use on your phone</summary>
-              <p style={{ marginTop: ".45rem" }}><a href="/connect" target="_blank" rel="noreferrer">Open the connection guide and plugin download</a></p>
-              <ol className="connector-steps">
-                <li><a href="https://chatgpt.com/plugins" target="_blank" rel="noreferrer">Use this link to open ChatGPT on the web and add FitnessTrackr</a>. Select +, then Add custom MCP server.</li>
-                <li>Use the connection URL here: <code>{mcpUrl}</code>. Choose OAuth with automatic client registration, then create the plugin.</li>
-                <li>Sign in to FitnessTrackr and approve the read and meal logging permissions.</li>
-                <li>After connecting on the web, open the ChatGPT phone app with the same account. Enable FitnessTrackr in a new chat.</li>
-                <li>Upload a meal photo and ask “Estimate this meal, then log it.” Check that the reply includes a saved meal ID.</li>
-              </ol>
-              <p className="search-hint">Custom MCP setup is done on the web. Plugin availability on mobile depends on your account and workspace. If this endpoint is disabled, it must be enabled before connecting.</p>
-              <a href="https://learn.chatgpt.com/docs/plugins" target="_blank" rel="noreferrer">ChatGPT plugin instructions</a>
+            <details open style={{ minWidth: 0 }}>
+              <summary>ChatGPT setup steps</summary>
+              <ul className="connector-steps" style={{ listStyle: "disc" }}>
+                <li>Open <a href="https://chatgpt.com/plugins" target="_blank" rel="noreferrer">ChatGPT Plugins</a> on the web → <strong>+</strong> → <strong>Add custom MCP server</strong>.</li>
+                <li>Paste <code>{mcpUrl}</code> and choose <strong>OAuth</strong> (automatic client registration).</li>
+                <li>Sign in to FitnessTrackr and approve read/write permissions.</li>
+                <li>Enable <strong>FitnessTrackr</strong> in any ChatGPT web or phone chat.</li>
+                <li>Test: send a meal photo and ask “Estimate this meal, then log it.”</li>
+                <li><a href="/connect" target="_blank" rel="noreferrer">Connection guide &amp; plugin ZIP</a> · <a href="https://learn.chatgpt.com/docs/plugins" target="_blank" rel="noreferrer">ChatGPT plugin docs</a></li>
+              </ul>
+            </details>
+          ) : selectedLlm === "claude" ? (
+            <details open style={{ minWidth: 0 }}>
+              <summary>Claude setup steps</summary>
+              <ul className="connector-steps" style={{ listStyle: "disc" }}>
+                <li><strong>Web / Desktop / Mobile:</strong> Open <a href="https://claude.ai/settings/connectors" target="_blank" rel="noreferrer">claude.ai/settings/connectors</a> → <strong>Add custom connector</strong>.</li>
+                <li>Paste <code>{mcpUrl}</code>, sign in to FitnessTrackr, and approve permissions.</li>
+                <li>Turn on <strong>FitnessTrackr</strong> in any Claude web, desktop, or phone chat.</li>
+                <li><strong>Claude Code CLI:</strong> Run the command below and finish browser sign-in:</li>
+              </ul>
+              <div className="prompt-copy-block" style={{ marginTop: ".45rem" }}>
+                <pre className="prompt-preview-box">{buildClaudeCliCommand(mcpUrl)}</pre>
+                <CopyButton
+                  text={buildClaudeCliCommand(mcpUrl)}
+                  label="Copy Claude CLI command"
+                  onCopied={() => onMessage("Claude CLI command copied.")}
+                  onError={() => onMessage("Copy was blocked. Copy the command box above manually.")}
+                />
+              </div>
+              <ul className="connector-steps" style={{ listStyle: "disc" }}>
+                <li><a href="/connect" target="_blank" rel="noreferrer">Full connection guide</a></li>
+              </ul>
+            </details>
+          ) : selectedLlm === "gemini" ? (
+            <details open style={{ minWidth: 0 }}>
+              <summary>Gemini setup steps</summary>
+              <ul className="connector-steps" style={{ listStyle: "disc" }}>
+                <li><strong>Gemini Web:</strong> Open <a href="https://gemini.google.com" target="_blank" rel="noreferrer">gemini.google.com</a> → <strong>Settings &amp; help → Connected Apps / Custom Apps → Add a custom app</strong>.</li>
+                <li>Paste <code>{mcpUrl}</code> and complete OAuth (personal Google account + Keep Activity on).</li>
+                <li><strong>Gemini CLI:</strong> Run the command below, open <code>gemini</code>, and run <code>/mcp auth fitnesstrackr</code>:</li>
+              </ul>
+              <div className="prompt-copy-block" style={{ marginTop: ".45rem" }}>
+                <pre className="prompt-preview-box">{buildGeminiCliCommand(mcpUrl)}</pre>
+                <CopyButton
+                  text={buildGeminiCliCommand(mcpUrl)}
+                  label="Copy Gemini CLI command"
+                  onCopied={() => onMessage("Gemini CLI command copied.")}
+                  onError={() => onMessage("Copy was blocked. Copy the command box above manually.")}
+                />
+              </div>
+              <ul className="connector-steps" style={{ listStyle: "disc" }}>
+                <li><strong>Gemini Enterprise:</strong> Google Cloud Console → <strong>Gemini Enterprise → Data stores → Custom MCP Server</strong> → paste <code>{mcpUrl}</code>.</li>
+                <li><a href="/connect" target="_blank" rel="noreferrer">Full connection guide</a></li>
+              </ul>
             </details>
           ) : (
             <details open style={{ minWidth: 0 }}>
-              <summary>Connect Meta Muse using Custom Connector or Muse Platform</summary>
-              <p style={{ marginTop: ".45rem" }}><a href="/connect" target="_blank" rel="noreferrer">Open the AI assistant connection guide</a> · <a href="https://ai.meta.com/muse/" target="_blank" rel="noreferrer">Meta Muse</a></p>
-              <ol className="connector-steps">
-                <li>
-                  <strong>Option A (Fastest — via Muse chat):</strong> Open <a href="https://ai.meta.com/muse/" target="_blank" rel="noreferrer">Meta Muse</a>, copy the setup prompt below, and paste it into a chat to create a remote Streamable HTTP connector.
-                </li>
-                <li>
-                  <strong>Option B (Via Muse Settings):</strong> Open Muse → <strong>Settings → Connectors → Add custom connector</strong>, enter <code>{mcpUrl}</code>, and choose <strong>OAuth</strong>.
-                </li>
+              <summary>Meta Muse setup steps</summary>
+              <ul className="connector-steps" style={{ listStyle: "disc" }}>
+                <li><strong>Fastest (Muse chat):</strong> Open <a href="https://ai.meta.com/muse/" target="_blank" rel="noreferrer">Meta Muse</a> and paste the setup prompt below.</li>
+                <li><strong>Muse Settings:</strong> Go to <strong>Settings → Connectors → Add custom connector</strong> → paste <code>{mcpUrl}</code> → choose <strong>OAuth</strong>.</li>
                 <li>Sign in to FitnessTrackr and approve permissions (<code>fitness:read</code>, <code>fitness:write</code>, <code>offline_access</code>).</li>
-                <li>Try asking “What have I eaten today?” or upload a meal photo and ask “Estimate this meal, then log it.”</li>
-              </ol>
-              <pre className="prompt-preview-box" style={{ marginTop: ".5rem" }}>{buildMuseSetupPrompt(mcpUrl)}</pre>
-              <p className="search-hint" style={{ marginTop: ".45rem" }}>
-                Want to publish to the public Meta Muse directory? Submit this same MCP URL via the <a href="https://platform.muse.ai" target="_blank" rel="noreferrer">Muse Connector Platform</a> (Meta’s test and production OAuth callbacks are already enabled).
-              </p>
+                <li>Test: ask “What have I eaten today?” or send a meal photo.</li>
+                <li><strong>Public directory (optional):</strong> Submit <code>{mcpUrl}</code> at <a href="https://platform.muse.ai" target="_blank" rel="noreferrer">platform.muse.ai</a>.</li>
+                <li><a href="/connect" target="_blank" rel="noreferrer">Full connection guide</a></li>
+              </ul>
+              <div className="prompt-copy-block" style={{ marginTop: ".45rem" }}>
+                <pre className="prompt-preview-box">{buildMuseSetupPrompt(mcpUrl)}</pre>
+                <CopyButton
+                  text={buildMuseSetupPrompt(mcpUrl)}
+                  label="Copy Muse setup prompt"
+                  onCopied={() => onMessage("Meta Muse setup prompt copied.")}
+                  onError={() => onMessage("Copy was blocked. Copy the prompt box above manually.")}
+                />
+              </div>
             </details>
           )}
           <details style={{ minWidth: 0 }}>
-            <summary>View AI meal-logging instructions</summary>
-            <pre className="prompt-preview-box" style={{ marginTop: ".5rem" }}>{LLM_MCP_INSTRUCTIONS}</pre>
+            <summary>Meal-logging instructions (optional)</summary>
+            <ul className="settings-compact-bullets" style={{ marginTop: ".45rem" }}>
+              <li><strong>Where to paste:</strong> {LLM_INSTRUCTION_PLACEMENT[selectedLlm]}</li>
+              <li><strong>Why:</strong> Checks your saved foods first, accounts for oils/sauces, and avoids duplicate logs.</li>
+            </ul>
+            <div className="prompt-copy-block" style={{ marginTop: ".5rem" }}>
+              <pre className="prompt-preview-box">{LLM_MCP_INSTRUCTIONS}</pre>
+              <CopyButton
+                text={LLM_MCP_INSTRUCTIONS}
+                label="Copy meal-logging instructions"
+                onCopied={() => onMessage("Meal-logging instructions copied.")}
+                onError={() => onMessage("Copy was blocked. Copy the box above manually.")}
+              />
+            </div>
           </details>
           <div className="button-row">
-            <button
-              type="button"
-              className="secondary compact"
-              onClick={async () => {
-                try { await navigator.clipboard.writeText(mcpUrl); onMessage("MCP URL copied."); }
-                catch { onMessage("Copy was blocked. Select the MCP URL above and copy it."); }
-              }}
-            >
-              <Copy size={14} /> Copy MCP URL
-            </button>
-            {selectedLlm === "muse" && (
-              <button
-                type="button"
-                className="secondary compact"
-                onClick={async () => {
-                  try { await navigator.clipboard.writeText(buildMuseSetupPrompt(mcpUrl)); onMessage("Meta Muse setup prompt copied."); }
-                  catch { onMessage("Copy was blocked. Copy the prompt box above manually."); }
-                }}
-              >
-                <Copy size={14} /> Copy Muse setup prompt
-              </button>
-            )}
-            <button
-              type="button"
-              className="secondary compact"
-              onClick={async () => {
-                try { await navigator.clipboard.writeText(LLM_MCP_INSTRUCTIONS); onMessage("Meal-logging instructions copied."); }
-                catch { onMessage("Copy was blocked. Open instructions above to copy manually."); }
-              }}
-            >
-              <Copy size={14} /> Copy meal-logging instructions
-            </button>
             <button
               type="button"
               className="danger compact"
               disabled={busy}
               onClick={() => {
-                if (window.confirm("Revoke all active AI assistant (ChatGPT / Meta Muse / MCP) tokens and consents?")) {
+                if (window.confirm("Revoke all active AI assistant (ChatGPT / Claude / Gemini / Meta Muse / MCP) tokens and consents?")) {
                   void onNutritionAction({ action: "revoke-mcp" }, "All MCP tokens and consents revoked.");
                 }
               }}
@@ -1291,102 +1449,36 @@ export function SettingsView({
           )}
         </div>
       </SettingsDropdown>
+      </SettingsGroup>
 
-      {/* Body Profile */}
+      <SettingsGroup label="Account & Help">
       <SettingsDropdown
-        title="Body Profile"
-        subtitle="Height, measurement units (metric/imperial) & personal goals"
-        badge={tracker.settings.units === "imperial" ? "Imperial" : "Metric"}
+        title="Security & Sign-in"
+        detailsRef={passkeyPanel}
+        defaultOpen={openPasskeys}
+        icon={<ShieldCheck size={15} />}
+        iconTone="teal"
+        badge="Passkeys"
       >
-        <form onSubmit={submitProfile} method="post">
-          <div className="input-grid">
-            <label>
-              Height (cm)
-              <input name="height" type="number" inputMode="decimal" min="1" max="300" step="0.1" defaultValue={tracker.settings.heightCm ?? ""} />
-            </label>
-            <label>
-              Measurement units
-              <select name="units" defaultValue={tracker.settings.units}>
-                <option value="metric">Metric (cm, kg)</option>
-                <option value="imperial">Imperial (in, lb)</option>
-              </select>
-            </label>
-            <label>
-              Birth date (for Biological Age)
-              <input name="birthDate" type="date" max={today} defaultValue={tracker.settings.birthDate ?? ""} />
-            </label>
-            <label>
-              Biological sex (for VO2 &amp; Healthspan)
-              <select name="biologicalSex" defaultValue={tracker.settings.biologicalSex ?? ""}>
-                <option value="">Not set</option>
-                <option value="male">Male</option>
-                <option value="female">Female</option>
-              </select>
-            </label>
-          </div>
-          <label>
-            Goals
-            <textarea name="goals" maxLength={2000} rows={2} defaultValue={tracker.settings.goals} />
-          </label>
-          {tracker.settings.heightCm && (
-            <p style={{ fontSize: ".82rem" }}>
-              Waist reference (half of height) ·{" "}
-              <strong className="num">
-                {displayValue(tracker.settings.heightCm / 2, waistMetric, tracker.settings.units).toFixed(1)}{" "}
-                {displayUnit(waistMetric, tracker.settings.units)}
-              </strong>
-            </p>
-          )}
-          <Button disabled={busy} type="submit">Save profile</Button>
-        </form>
-      </SettingsDropdown>
-
-      <Passkeys open={openPasskeys} onMessage={onMessage} />
-      <PasswordSecurity emailResetEnabled={Boolean(emailResetEnabled)} onMessage={onMessage} />
-
-      {/* Methodology & Calculation Guide */}
-      <SettingsDropdown
-        title="How Everything Is Calculated"
-        subtitle="Data requirements, estimates and limitations"
-        badge="Guide"
-      >
-        <div className="calc-guide-list">
-          <div className="calc-guide-item">
-            <strong>Readiness estimate</strong>
-            <p>A completed main sleep, HRV, resting heart rate and enough fresh, prior personal observations are required. Missing sleep, missing inputs, calibration and stale baselines are shown separately. The versioned score is a transparent product estimate, not a measurement of recovery or a clinical assessment. A previous sleep keeps its original date.</p>
-          </div>
-          <div className="calc-guide-item">
-            <strong>Daily strain and guidance</strong>
-            <p>Combines recorded working-set effort, observed heart-rate load and eligible walking steps into an estimated 0–100 index. Heart-rate coverage and inferred contributions remain distinct. Working sets, repetitions, available load and effort are context, not a direct measurement of tissue fatigue. Personalized guidance is withheld when readiness is unavailable.</p>
-          </div>
-          <div className="calc-guide-item">
-            <strong>Recent training load</strong>
-            <p>Compares short-term and longer-term exponentially weighted workload. Missing days are not confirmed rest. Calibration and limited history reduce what can be assessed. Load ratios describe recent training patterns; they do not diagnose overtraining, predict injury or guarantee fitness improvements.</p>
-          </div>
-          <div className="calc-guide-item">
-            <strong>Muscle training map</strong>
-            <p>Maps known exercises to primary and secondary muscle groups and shows recorded training history. Unmapped movements and unobserved muscles stay unknown. Training exposure is not a measurement of muscle repair; the map does not claim a physiological recovery percentage.</p>
-          </div>
-          <div className="calc-guide-item">
-            <strong>Sleep, debt and schedule</strong>
-            <p>Uses your configured, historical sleep goal and observed duration; known awake time also contributes to the sleep estimate. Deep/REM observations are displayed separately because consumer stage estimates do not justify a universal ideal percentage. Missing stages or awake time are not filled with favourable defaults. Main sleep and naps retain their sessions; debt reports history coverage. The sleep plan uses your dated goal; it does not claim that a fixed extra allowance repays biological sleep debt. Schedule variability is not a fully observed 24-hour Sleep Regularity Index. Times use your configured timezone.</p>
-          </div>
-          <div className="calc-guide-item">
-            <strong>Experimental energy and HR elevation</strong>
-            <p>The energy index needs valid sleep/readiness inputs and observed heart rate. HR elevation summarizes available non-workout, non-sleep observations; it does not measure psychological stress. Wear gaps remain unknown. Vital comparisons require a fresh personal baseline and describe deviations, not illness probability.</p>
-          </div>
-          <div className="calc-guide-item">
-            <strong>Fitness references and unsupported predictions</strong>
-            <p>Provider VO₂ max is an estimate whose method and age affect comparisons with population references. Biological age, pace of ageing and future readiness percentages are unavailable pending validation. Habit comparisons are exploratory associations, not proof that a habit caused a recovery change. Consumer sleep stages also carry measurement uncertainty.</p>
-          </div>
+        <div className="pill-tabs" role="tablist" aria-label="Security sections">
+          <button type="button" role="tab" aria-selected={accountTab === "passkeys"} onClick={() => setAccountTab("passkeys")}>
+            Passkeys
+          </button>
+          <button type="button" role="tab" aria-selected={accountTab === "password"} onClick={() => setAccountTab("password")}>
+            Password
+          </button>
         </div>
+
+        {accountTab === "passkeys" && <PasskeysPanel onMessage={onMessage} />}
+        {accountTab === "password" && <PasswordSecurityPanel emailResetEnabled={Boolean(emailResetEnabled)} onMessage={onMessage} />}
       </SettingsDropdown>
 
       {/* Data Export & Account */}
       <SettingsDropdown
-        title="Your Data & Account"
-        subtitle="Export JSON/CSV backups, sign out, or delete account"
-        badge="Account"
+        title="Data & Account"
+        icon={<Database size={15} />}
+        iconTone="rose"
+        badge="Export"
       >
         <div className="button-row">
           <button type="button" className="secondary" onClick={() => void downloadAll("json")}>
@@ -1431,7 +1523,90 @@ export function SettingsView({
           </form>
         )}
       </SettingsDropdown>
+
+      {/* Methodology & Calculation Guide */}
+      <SettingsDropdown
+        title="How Scores Work"
+        icon={<BookOpen size={15} />}
+        badge="Guide"
+      >
+        <div className="calc-guide-list">
+          <div className="calc-guide-item">
+            <strong>Readiness</strong>
+            <ul className="settings-compact-bullets">
+              <li>Needs main sleep, HRV, resting HR, and recent baseline days — missing data stays blank.</li>
+              <li>Product estimate only, not a medical measure. Previous sleep keeps its original date.</li>
+            </ul>
+          </div>
+          <div className="calc-guide-item">
+            <strong>Daily strain &amp; guidance</strong>
+            <ul className="settings-compact-bullets">
+              <li>Blends working sets, observed HR load, and non-workout steps into a 0–100 index.</li>
+              <li>Guidance pauses if readiness isn’t available yet.</li>
+            </ul>
+          </div>
+          <div className="calc-guide-item">
+            <strong>Training load &amp; muscle map</strong>
+            <ul className="settings-compact-bullets">
+              <li>Compares short-term vs 42-day workload; missing days aren’t treated as rest.</li>
+              <li>Muscle map tracks exercises you logged — unmapped movements stay blank and don’t measure tissue recovery.</li>
+            </ul>
+          </div>
+          <div className="calc-guide-item">
+            <strong>Sleep, debt &amp; schedule</strong>
+            <ul className="settings-compact-bullets">
+              <li>Uses your dated sleep goal, duration, and awake time in your chosen timezone.</li>
+              <li>Missing sleep stages stay hidden; extra sleep targets are planning guides, not medical claims.</li>
+            </ul>
+          </div>
+          <div className="calc-guide-item">
+            <strong>Energy bank &amp; HR elevation</strong>
+            <ul className="settings-compact-bullets">
+              <li>Needs sleep, readiness, and watch HR; wear gaps stay blank.</li>
+              <li>HR elevation tracks non-workout/non-sleep beats against your baseline — not psychological stress or illness.</li>
+            </ul>
+          </div>
+          <div className="calc-guide-item">
+            <strong>VO₂ max, Biological Age &amp; Habits</strong>
+            <ul className="settings-compact-bullets">
+              <li>VO₂ max comes from your watch provider; habit links are early associations, not cause-and-effect proof.</li>
+              <li>Biological Age, Pace of Ageing, and future readiness predictions stay off pending validation.</li>
+            </ul>
+          </div>
+        </div>
+      </SettingsDropdown>
+
+      {isOwner && (
+        <a className="settings-support-link" href="/support#google-access">
+          <span className="settings-row-lead">
+            <span className="settings-row-icon tone-teal" aria-hidden="true"><ShieldCheck size={15} /></span>
+            <span>Google Health Access</span>
+          </span>
+          <span className="settings-accordion-right">
+            <ChevronRight size={16} className="settings-accordion-chevron" aria-hidden="true" />
+          </span>
+        </a>
+      )}
+      <a className="settings-support-link" href="/support">
+        <span className="settings-row-lead">
+          <span className="settings-row-icon tone-accent" aria-hidden="true"><Bug size={15} /></span>
+          <span>Support &amp; Feedback</span>
+        </span>
+        <span className="settings-accordion-right">
+          <ChevronRight size={16} className="settings-accordion-chevron" aria-hidden="true" />
+        </span>
+      </a>
+      </SettingsGroup>
     </>
+  );
+}
+
+function SettingsGroup({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="settings-group-wrap">
+      <div className="settings-group-label">{label}</div>
+      <div className="card settings-group">{children}</div>
+    </div>
   );
 }
 
@@ -1440,6 +1615,8 @@ function SettingsDropdown({
   detailsRef,
   title,
   subtitle,
+  icon,
+  iconTone,
   badge,
   badgeClass = "",
   defaultOpen = false,
@@ -1449,21 +1626,26 @@ function SettingsDropdown({
   detailsRef?: Ref<HTMLDetailsElement>;
   title: string;
   subtitle?: string;
+  icon?: ReactNode;
+  iconTone?: "accent" | "teal" | "amber" | "rose";
   badge?: string;
   badgeClass?: string;
   defaultOpen?: boolean;
   children: ReactNode;
 }) {
   return (
-    <details className="card settings-accordion" id={id} ref={detailsRef} open={defaultOpen}>
+    <details className="card settings-accordion" name="settings-drawer" id={id} ref={detailsRef} open={defaultOpen}>
       <summary className="settings-accordion-summary">
-        <div className="settings-accordion-title">
-          <h2>{title}</h2>
-          {subtitle && <p>{subtitle}</p>}
+        <div className="settings-row-lead">
+          {icon && <span className={`settings-row-icon ${iconTone ? `tone-${iconTone}` : ""}`} aria-hidden="true">{icon}</span>}
+          <div className="settings-accordion-title">
+            <h2>{title}</h2>
+            {subtitle && <p>{subtitle}</p>}
+          </div>
         </div>
         <div className="settings-accordion-right">
           {badge && <span className={`pill ${badgeClass}`}>{badge}</span>}
-          <ChevronDown size={18} className="settings-accordion-chevron" aria-hidden="true" />
+          <ChevronDown size={16} className="settings-accordion-chevron" aria-hidden="true" />
         </div>
       </summary>
       <div className="settings-accordion-body">{children}</div>
@@ -1471,16 +1653,11 @@ function SettingsDropdown({
   );
 }
 
-function Passkeys({ open, onMessage }: { open?: boolean; onMessage: (message: string) => void }) {
+function PasskeysPanel({ onMessage }: { onMessage: (message: string) => void }) {
   const keys = authClient.useListPasskeys();
-  const panel = useRef<HTMLDetailsElement>(null);
   const [adding, setAdding] = useState(false);
   const [needsSignIn, setNeedsSignIn] = useState(false);
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    if (open) panel.current?.scrollIntoView({ block: "start" });
-  }, [open]);
 
   async function addPasskey() {
     setError("");
@@ -1514,13 +1691,7 @@ function Passkeys({ open, onMessage }: { open?: boolean; onMessage: (message: st
   }
 
   return (
-    <SettingsDropdown
-      title="Passkeys"
-      detailsRef={panel}
-      defaultOpen={open}
-      subtitle="Biometric & hardware security keys for passwordless sign-in"
-      badge={keys.data ? `${keys.data.length} saved` : "Security"}
-    >
+    <div style={{ display: "grid", gap: ".65rem" }}>
       {keys.isPending && <p>Loading passkeys…</p>}
       {keys.error && <p>Could not load passkeys.</p>}
       {keys.data?.map((key) => (
@@ -1550,11 +1721,11 @@ function Passkeys({ open, onMessage }: { open?: boolean; onMessage: (message: st
         </button>
       )}
       {error && <p className="form-error" role="alert">{error}</p>}
-    </SettingsDropdown>
+    </div>
   );
 }
 
-function PasswordSecurity({
+function PasswordSecurityPanel({
   emailResetEnabled,
   onMessage,
 }: {
@@ -1629,11 +1800,7 @@ function PasswordSecurity({
   }
 
   return (
-    <SettingsDropdown
-      title="Password"
-      subtitle="Change your password or send a reset link to your email"
-      badge="Security"
-    >
+    <div style={{ display: "grid", gap: ".65rem" }}>
       <form onSubmit={handleChangePassword} method="post">
         <label>
           Current password
@@ -1654,7 +1821,7 @@ function PasswordSecurity({
         <Button disabled={busy} type="submit">Update password</Button>
       </form>
       {emailResetEnabled && userEmail && (
-        <div style={{ marginTop: "0.9rem" }}>
+        <div>
           <p className="search-hint">Signed in with a passkey or forgot your current password?</p>
           <button
             type="button"
@@ -1666,8 +1833,8 @@ function PasswordSecurity({
           </button>
         </div>
       )}
-      {status && <p role="status" style={{ marginTop: "0.6rem" }}>{status}</p>}
-    </SettingsDropdown>
+      {status && <p role="status">{status}</p>}
+    </div>
   );
 }
 

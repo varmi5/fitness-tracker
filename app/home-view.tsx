@@ -476,21 +476,34 @@ export function HomeView({
           aria-label="Sleep Needed"
         >
           <div className="split-row">
-            <span className="eyebrow">Sleep planning goal</span>
-            <div style={{ display: "inline-flex", alignItems: "center", gap: ".4rem" }}>
-              {dayPulse.sleep.recommendedBedtime && (
-                <span className="pill" style={{ fontSize: ".68rem" }}>
-                  Bed ~{dayPulse.sleep.recommendedBedtime}
-                </span>
-              )}
-              <strong className="num" style={{ fontSize: "1rem", color: "var(--sleep-color)" }}>
-                {formatDurationMinutes(Math.round(dayPulse.sleep.sleepNeedHours * 60))}
+            <span className="eyebrow">Sleep Goal &amp; Debt</span>
+            <span className={`pill ${dayPulse.sleep.sleepDebtHours === 0 ? "teal-soft" : (dayPulse.sleep.sleepDebtHours ?? 0) >= 2 ? "amber-soft" : ""}`} style={{ fontSize: ".68rem" }}>
+              {dayPulse.sleep.observedDays}/7 nights
+            </span>
+          </div>
+          <div className="energy-strip" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))", marginTop: 0 }}>
+            <div className="energy-cell">
+              <span>Sleep Goal</span>
+              <strong className="num" style={{ color: "var(--sleep-color)" }}>{formatDurationMinutes(Math.round(dayPulse.sleep.sleepNeedHours * 60))}</strong>
+            </div>
+            <div className="energy-cell">
+              <span>7d Debt</span>
+              <strong className="num" style={{ color: dayPulse.sleep.sleepDebtHours == null ? undefined : dayPulse.sleep.sleepDebtHours === 0 ? "var(--status-good)" : dayPulse.sleep.sleepDebtHours >= 2 ? "var(--amber)" : undefined }}>
+                {dayPulse.sleep.sleepDebtHours == null ? "—" : `${dayPulse.sleep.sleepDebtHours}h`}
               </strong>
+            </div>
+            <div className="energy-cell">
+              <span>Target Bed</span>
+              <strong className="num">{dayPulse.sleep.recommendedBedtime ? `~${dayPulse.sleep.recommendedBedtime}` : "—"}</strong>
             </div>
           </div>
           <p className="metric-provenance">
-            Planning goal in {daily.timezone}. This is your configured goal, not a measured biological sleep requirement.
-            {dayPulse.sleep.sleepDebtHours == null ? " Sleep debt is unknown until sleep history is recorded (pull 14 or 30 days in Settings if needed)." : ` Estimated debt ${dayPulse.sleep.sleepDebtHours}h from ${dayPulse.sleep.observedDays}/7 days (${dayPulse.sleep.debtCoverage}); missing nights remain unknown.`}
+            {[
+              dayPulse.sleep.recommendedWakeTime ? `Wake ~${dayPulse.sleep.recommendedWakeTime}` : null,
+              dayPulse.sleep.scheduleVariabilityMinutes != null ? `±${dayPulse.sleep.scheduleVariabilityMinutes}m variability` : null,
+              daily.timezone,
+              dayPulse.sleep.observedDays < 7 ? "unlogged nights excluded" : null,
+            ].filter(Boolean).join(" · ")}
           </p>
         </section>
       )}
